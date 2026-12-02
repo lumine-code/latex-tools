@@ -235,6 +235,66 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     await second.completion;
   });
 
+  it("publishes the verified redirected PDF and removes only its own auxiliaries", async () => {
+    const aux = path.join(directory, "aux files");
+    const rendered = path.join(directory, "rendered files");
+    const delivery = path.join(directory, "delivery");
+    const previousPdf = source.replace(/\.tex$/, ".pdf");
+    fs.writeFileSync(previousPdf, "%PDF previous default output\n");
+    fs.writeFileSync(path.join(directory, ".latexmkrc"), "$out_dir = 'rendered files';\n");
+    for (const output of [aux, rendered, delivery]) fs.mkdirSync(output);
+    const job = main.runCompilation(source);
+    await waitForCompilers();
+    expect(job.artifacts).toEqual([]);
+    expect(latestCompilerCall().args[1]).toContain("$aux_out_dir_report = 1;");
+    const pdf = path.join(delivery, "published report.pdf");
+    fs.writeFileSync(pdf, "%PDF redirected delivery\n");
+    fs.writeFileSync(path.join(aux, "published report.aux"), "compiler output\n");
+    fs.writeFileSync(path.join(aux, "unrelated.aux"), "unrelated\n");
+    fs.writeFileSync(
+      path.join(aux, "published report.fls"),
+      [
+        `PWD ${directory}`,
+        "INPUT document.tex",
+        "OUTPUT rendered files/published report.pdf",
+        "",
+      ].join("\n"),
+    );
+    children[0].stdout.emit(
+      "data",
+      Buffer.from(
+        [
+          "Latexmk: Normalized aux dir, out dir, out2 dir:",
+          "  'aux files', 'rendered files', 'delivery'",
+          "Latexmk: Base name of generated files:",
+          "  'published report'",
+          "",
+        ].join("\n"),
+      ),
+    );
+    children[0].emit("close", 0, null);
+    await job.completion;
+    expect(job.artifacts).toEqual([{ path: pdf, kind: "pdf", sourcePath: source }]);
+    expect(main.getPdfPathForFile(source)).toBe(pdf);
+    expect(service.getActions(job).map(({ id }) => id)).toEqual(["open-pdf"]);
+    main.cleanFile(source);
+    expect(fs.existsSync(path.join(aux, "published report.aux"))).toBeFalse();
+    expect(fs.existsSync(path.join(aux, "unrelated.aux"))).toBeTrue();
+    expect(fs.existsSync(previousPdf)).toBeTrue();
+  });
+
+  it("does not offer a stale default PDF when a redirected build cannot verify its output", async () => {
+    fs.writeFileSync(source.replace(/\.tex$/, ".pdf"), "%PDF previous default output\n");
+    fs.writeFileSync(path.join(directory, ".latexmkrc"), "$out_dir = 'rendered';\n");
+    const job = main.runCompilation(source);
+    await waitForCompilers();
+    children[0].emit("close", 0, null);
+    await job.completion;
+    expect(job.artifacts).toEqual([]);
+    expect(main.getPdfPathForFile(source)).toBeNull();
+    expect(service.getActions(job)).toEqual([]);
+  });
+
   it("saves the selected chapter before resolving its changed root from the Tasks target picker", async () => {
     const childPath = path.join(directory, "chapter.tex");
     const rootPath = path.join(directory, "new-root.tex");

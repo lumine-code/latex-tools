@@ -55,7 +55,15 @@ describe("LaTeX document command context", () => {
   it("observes the PDF's source through the shared build service", () => {
     const observe = spyOn(main, "setCompileOnSaveForFile").and.returnValue(true);
     main.toggleCompileOnSave(pdfEvent());
-    expect(observe).toHaveBeenCalledOnceWith(source, true, null);
+    expect(observe).toHaveBeenCalledOnceWith(source, true, source);
+  });
+  it("uses the associated source for a renamed PDF even when a sibling TeX file exists", async () => {
+    const published = path.join(directory, "published.pdf");
+    fs.writeFileSync(published.replace(/\.pdf$/, ".tex"), "an unrelated sibling");
+    main.buildService.associateArtifact({ providerId: "latex-tools", filePath: source }, published);
+    const event = { context: { documentItem: { filePath: published } } };
+    await main.compile(event);
+    expect(main.runCompilation).toHaveBeenCalledOnceWith(source);
   });
   it("cleans the PDF's source through the ordinary stop-and-clean command", async () => {
     await main.killAndClean(pdfEvent());

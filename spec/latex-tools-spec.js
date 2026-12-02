@@ -88,6 +88,20 @@ describe("latex-tools", () => {
       expect(mainModule.resolveTexRoot(childFile)).toBe(rootFile);
     });
 
+    it("follows a chain of root directives for compile-on-save and disables it from the chapter", () => {
+      const directory = makeTempDir();
+      const root = path.join(directory, "root.tex");
+      const chapter = path.join(directory, "chapter.tex");
+      fs.writeFileSync(root, "\\documentclass{article}\n");
+      fs.writeFileSync(path.join(directory, "section.tex"), "% !TEX root = root.tex\n");
+      fs.writeFileSync(chapter, "% !TEX root = section.tex\n");
+      expect(mainModule.getRootFilePath(chapter)).toBe(root);
+      expect(mainModule.setCompileOnSaveForFile(chapter, true)).toBeTrue();
+      expect(mainModule.getCompileOnSaveFiles()).toEqual([root]);
+      expect(mainModule.setCompileOnSaveForFile(chapter, false)).toBeTrue();
+      expect(mainModule.getCompileOnSaveFiles()).toEqual([]);
+    });
+
     it("resolves the root by scanning for including documents", () => {
       const dir = makeTempDir();
       const rootFile = path.join(dir, "main.tex");

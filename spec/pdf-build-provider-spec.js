@@ -79,6 +79,7 @@ describe("LaTeX PDF build provider", () => {
       "isBuilding",
       "isCompileOnSaveEnabled",
       "name",
+      "observeBuilding",
       "onDidChangeBuilds",
       "onDidChangeSources",
       "resolveSource",
