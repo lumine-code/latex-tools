@@ -29,7 +29,10 @@ describe("LaTeX PDF build provider", () => {
 
   beforeEach(async () => {
     jasmine.useRealClock();
-    directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "latex-pdf-provider-")));
+    // Match the provider's physical path spelling when Windows TEMP uses a short alias.
+    directory = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "latex-pdf-provider-")),
+    );
     source = path.join(directory, "document.tex");
     pdf = path.join(directory, "document.pdf");
     fs.writeFileSync(source, "\\documentclass{article}\n");
@@ -46,9 +49,9 @@ describe("LaTeX PDF build provider", () => {
     await lumine.packages.deactivatePackage("latex-tools");
     lumine.project.setPaths([]);
     await lumine.fileWatchClient.settlePendingTeardown();
-    const owned = fs.realpathSync(directory);
+    const owned = fs.realpathSync.native(directory);
     if (
-      path.dirname(owned) !== fs.realpathSync(os.tmpdir()) ||
+      path.dirname(owned) !== fs.realpathSync.native(os.tmpdir()) ||
       !path.basename(owned).startsWith("latex-pdf-provider-")
     )
       throw new Error("Unsafe PDF provider fixture cleanup");
