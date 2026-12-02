@@ -197,6 +197,34 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     await second.completion;
   });
 
+  for (const redirected of [false, true]) {
+    it(`waits for another writer's PDF reservation${redirected ? " when the output layout is unknown" : ""}`, async () => {
+      if (redirected) fs.writeFileSync(path.join(directory, "latexmkrc"), "$out_dir = 'remote';\n");
+      const output = redirected
+        ? path.join(directory, "remote", "document.pdf")
+        : source.replace(/\.tex$/, ".pdf");
+      const { promise: held, resolve: hold } = Promise.withResolvers();
+      const { promise: writing, resolve: finishWriting } = Promise.withResolvers();
+      const other = service.withOutputLocks([output], () => {
+        hold();
+        return writing;
+      });
+      await held;
+      const job = main.runCompilation(source);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(job.state).toBe("preparing");
+        expect(children.length).toBe(0);
+      } finally {
+        finishWriting();
+        await other;
+      }
+      await waitForCompilers();
+      children[0].emit("close", 0, null);
+      await job.completion;
+    });
+  }
+
   it("coordinates configured latexmk commands when their options can redirect the output", async () => {
     const configDirectory = path.join(directory, ".lumine");
     const independent = path.join(directory, "independent");
