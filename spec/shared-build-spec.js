@@ -54,7 +54,7 @@ describe("LaTeX compilation through the shared Tasks service", () => {
       !path.basename(owned).startsWith("latex-shared-build-")
     )
       throw new Error("Unsafe fixture cleanup");
-    fs.rmSync(owned, { recursive: true, force: true });
+    fs.rmSync(owned, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
 
   it("declares the PDF before launch and gives build the latexmk command and parsed log", async () => {
@@ -68,6 +68,8 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     expect(latestCompilerCall().args[0]).toBe("latexmk");
     expect(latestCompilerCall().args[1]).toContain("-xelatex");
     expect(latestCompilerCall().args[1].at(-1)).toBe("document.tex");
+    expect(job.plan.exclusiveOutput).toBe(source.replace(/\.tex$/, ""));
+    expect(job.plan.traceProcess).toBe(false);
     expect(starts).toEqual([
       [{ path: source.replace(/\.tex$/, ".pdf"), kind: "pdf", sourcePath: source }],
     ]);

@@ -44,6 +44,8 @@ The Tasks service owns file observation and automatic compilation. Automatic com
 
 Automatic LaTeX compilation follows saves of the observed root `.tex` file, including saves that write the same text. A generator can update figures and then save the root to request a build; `latexmk` decides what needs rebuilding. Changes to included chapters, PDFs, images, bibliography and style files, or generated auxiliary files alone do not trigger it. The compiler's complete input list remains available for diagnostic validity checks.
 
+Tasks runs one LaTeX build at a time for each output name in its directory. The job log records the trigger, compiler PID, root source, working directory and expected output directory. **Debug Mode** also sends these details to the developer console. LaTeX Tools expects `latexmk` to write the PDF and auxiliary files beside the root source under its basename. This is the location used to coordinate builds.
+
 ## Commands
 
 Commands available in `lumine-workspace`:

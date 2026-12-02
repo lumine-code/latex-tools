@@ -70,7 +70,7 @@ describe("LaTeX automatic compilation source paths", () => {
     ]);
   });
 
-  it("builds same-text root saves after generated inputs change and ignores dependency changes alone", async () => {
+  it("builds same-text root saves and ignores dependency and compiler output changes", async () => {
     const watched = [];
     const nativeWatch = lumine.fileWatchClient.watchFile.bind(lumine.fileWatchClient);
     spyOn(lumine.fileWatchClient, "watchFile").and.callFake((filePath, ...args) => {
@@ -83,7 +83,11 @@ describe("LaTeX automatic compilation source paths", () => {
     expect(watched.map(({ filePath }) => filePath)).toEqual([source]);
     await Promise.all(watched.map(({ file }) => file.ready));
 
-    const dependencies = [chapter, figure, image, bibliography].map((filePath) => {
+    const outputs = ["aux", "log", "bcf", "pdf", "synctex.gz"].map((extension) =>
+      source.replace(/\.tex$/, `.${extension}`),
+    );
+    for (const output of outputs) fs.writeFileSync(output, "initial output\n");
+    const changedFiles = [chapter, figure, image, bibliography, ...outputs].map((filePath) => {
       const file = nativeWatch(filePath);
       const observed = { filePath, file, changes: 0 };
       leases.push(
@@ -92,17 +96,17 @@ describe("LaTeX automatic compilation source paths", () => {
       );
       return observed;
     });
-    await Promise.all(dependencies.map(({ file }) => file.ready));
-    const changeDependencies = async (revision) => {
-      const before = dependencies.map(({ changes }) => changes);
-      for (const { filePath } of dependencies) fs.appendFileSync(filePath, revision);
+    await Promise.all(changedFiles.map(({ file }) => file.ready));
+    const changeDependenciesAndOutputs = async (revision) => {
+      const before = changedFiles.map(({ changes }) => changes);
+      for (const { filePath } of changedFiles) fs.appendFileSync(filePath, revision);
       await conditionPromise(
-        () => dependencies.every((dependency, index) => dependency.changes > before[index]),
-        "the dependency changes to arrive",
+        () => changedFiles.every(({ changes }, index) => changes > before[index]),
+        "the dependency and compiler output changes to arrive",
       );
       await timeoutPromise(250);
     };
-    await changeDependencies("updated before compilation\n");
+    await changeDependenciesAndOutputs("updated before compilation\n");
     expect(children.length).toBe(0);
     expect(service.getJobs({ providerId: "latex-tools" })).toEqual([]);
 
@@ -111,7 +115,7 @@ describe("LaTeX automatic compilation source paths", () => {
     await conditionPromise(() => children.length === 1, "the same-text root save to compile");
     const first = service.getJob({ providerId: "latex-tools", filePath: source });
     expect(first.reason).toBe("save");
-    await changeDependencies("updated during compilation\n");
+    await changeDependenciesAndOutputs("updated during compilation\n");
     children[0].emit("close", 0, null);
     await first.completion;
     await timeoutPromise(250);
@@ -120,7 +124,7 @@ describe("LaTeX automatic compilation source paths", () => {
     expect(first.state).toBe("passed");
     expect(main.getDiagnosticPaths(source)).toContain(figure);
 
-    await changeDependencies("updated after compilation\n");
+    await changeDependenciesAndOutputs("updated after compilation\n");
     expect(children.length).toBe(1);
     expect(service.getJobs({ providerId: "latex-tools" })).toEqual([first]);
 

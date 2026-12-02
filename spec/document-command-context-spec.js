@@ -61,6 +61,30 @@ describe("LaTeX document command context", () => {
     await main.killAndClean(pdfEvent());
     expect(main.cleanFile).toHaveBeenCalledOnceWith(source);
   });
+  for (const outcome of ["confirmed stop", "unverified stop", "replacement build"]) {
+    it(`handles a ${outcome} before cleaning the PDF's source`, async () => {
+      let finish;
+      const job = {
+        state: "running",
+        stop: jasmine.createSpy("stop"),
+        completion: new Promise((resolve) => {
+          finish = resolve;
+        }),
+      };
+      const getJob = spyOn(main.buildService, "getJob").and.returnValue(job);
+      const cleaning = main.killAndClean(pdfEvent());
+      expect(job.stop).toHaveBeenCalledTimes(1);
+      expect(main.cleanFile).not.toHaveBeenCalled();
+
+      job.state = "cancelled";
+      if (outcome === "unverified stop") job.terminationError = new Error("Unverified stop");
+      if (outcome === "replacement build") getJob.and.returnValue({ state: "preparing" });
+      finish();
+      await cleaning;
+      if (outcome === "confirmed stop") expect(main.cleanFile).toHaveBeenCalledOnceWith(source);
+      else expect(main.cleanFile).not.toHaveBeenCalled();
+    });
+  }
   it("splits a PDF's source into its invoking pane", async () => {
     const event = pdfEvent();
     const pane = lumine.workspace.paneForItem(editor);
