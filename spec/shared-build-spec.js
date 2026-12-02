@@ -17,6 +17,18 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "latex-shared-build-"));
     source = path.join(directory, "document.tex");
     fs.writeFileSync(source, "% !TEX program = xelatex\n\\documentclass{article}\n");
+    const stat = fs.promises.stat;
+    spyOn(fs.promises, "stat").and.callFake((filePath, ...args) => {
+      if (
+        typeof filePath === "string" &&
+        /^\.?latexmk(?:rc|\.conf)?$/i.test(path.basename(filePath)) &&
+        !filePath.startsWith(directory + path.sep)
+      )
+        return Promise.reject(
+          Object.assign(new Error("Fixture uses its own rc"), { code: "ENOENT" }),
+        );
+      return stat.call(fs.promises, filePath, ...args);
+    });
     lumine.project.setPaths([directory]);
     children = [];
     editors = [];
@@ -152,7 +164,9 @@ describe("LaTeX compilation through the shared Tasks service", () => {
 
   it("uses one job for a root and its child and keeps other documents independent", async () => {
     const child = path.join(directory, "chapter.tex");
-    const other = path.join(directory, "other.tex");
+    const independent = path.join(directory, "independent");
+    fs.mkdirSync(independent);
+    const other = path.join(independent, "other.tex");
     fs.writeFileSync(child, "% !TEX root = document.tex\nChapter\n");
     fs.writeFileSync(other, "\\documentclass{article}\n");
     const rootJob = service.run({ providerId: "latex-tools", filePath: child, reason: "manual" });
@@ -164,6 +178,61 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     children[0].emit("close", 0, null);
     children[1].emit("close", 0, null);
     await Promise.all([rootJob.completion, otherJob.completion]);
+  });
+
+  it("serializes different roots that write auxiliary files in the same directory", async () => {
+    const other = path.join(directory, "other.tex");
+    fs.writeFileSync(other, "\\documentclass{article}\n\\include{chapter}\n");
+    fs.appendFileSync(source, "\\include{chapter}\n");
+    const first = main.runCompilation(source);
+    await waitForCompilers();
+    const second = main.runCompilation(other);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(second.state).toBe("preparing");
+    expect(children.length).toBe(1);
+    children[0].emit("close", 0, null);
+    await first.completion;
+    await waitForCompilers(2);
+    children[1].emit("close", 0, null);
+    await second.completion;
+  });
+
+  it("coordinates configured latexmk commands when their options can redirect the output", async () => {
+    const configDirectory = path.join(directory, ".lumine");
+    const independent = path.join(directory, "independent");
+    fs.mkdirSync(configDirectory);
+    fs.mkdirSync(independent);
+    fs.writeFileSync(path.join(independent, "other.tex"), "\\documentclass{article}\n");
+    fs.writeFileSync(
+      path.join(configDirectory, "tasks.json"),
+      JSON.stringify({
+        tasks: [
+          {
+            name: "Configured LaTeX",
+            cmd: "latexmk",
+            cwd: independent,
+            args: [`-outdir=${directory}`, "-jobname=document", "other.tex"],
+          },
+        ],
+      }),
+    );
+    const build = (await lumine.packages.activatePackage("tasks")).mainModule;
+    await build.refreshTargets();
+    const first = main.runCompilation(source);
+    await waitForCompilers();
+    const target = build.targets.find((candidate) => candidate.name === "Configured LaTeX");
+    expect(target).toBeDefined();
+    if (!target) return;
+    const second = await build.runTarget(target);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(second.state).toBe("preparing");
+    expect(children.length).toBe(1);
+    children[0].emit("close", 0, null);
+    await first.completion;
+    await waitForCompilers(2);
+    expect(latestCompilerCall().args[2].cwd).toBe(independent);
+    children[1].emit("close", 0, null);
+    await second.completion;
   });
 
   it("saves the selected chapter before resolving its changed root from the Tasks target picker", async () => {
@@ -188,7 +257,8 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     lumine.config.set("tasks.saveOnBuild", true);
     await build.refreshTargets();
     const target = build.targets.find((candidate) => candidate.providerId === "latex-tools");
-    expect(target.filePath).toBe(childPath);
+    expect(target?.filePath).toBe(childPath);
+    if (!target) return;
     let startedLease;
     const started = new Promise((resolve) => {
       startedLease = service.onDidStartJob((job) => {

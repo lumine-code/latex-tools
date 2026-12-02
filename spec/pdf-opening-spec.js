@@ -2,9 +2,16 @@ const path = require("path");
 const { Emitter } = require("lumine");
 
 describe("latex-tools PDF opening notifications", () => {
-  let mainModule, service, notification, sourcePath, pdfPath, emitter;
-  const finish = (filePath, state = "passed") =>
-    emitter.emit("finish", { providerId: "latex-tools", filePath, state });
+  let mainModule, service, notification, sourcePath, pdfPath, emitter, latest;
+  const start = (filePath) => {
+    const job = { providerId: "latex-tools", filePath, state: "running" };
+    latest.set(filePath, job);
+    return job;
+  };
+  const finish = (filePath, state = "passed", job = latest.get(filePath) || start(filePath)) => {
+    job.state = state;
+    emitter.emit("finish", job);
+  };
 
   beforeEach(async () => {
     await lumine.packages.activatePackage("tasks");
@@ -12,7 +19,9 @@ describe("latex-tools PDF opening notifications", () => {
     mainModule = pack.mainModule;
     service = mainModule.buildService;
     emitter = new Emitter();
+    latest = new Map();
     spyOn(service, "onDidFinishJob").and.callFake((callback) => emitter.on("finish", callback));
+    spyOn(service, "getJob").and.callFake(({ filePath }) => latest.get(filePath) ?? null);
     sourcePath = path.resolve("document.tex");
     pdfPath = path.resolve("document.pdf");
     notification = { dismiss: jasmine.createSpy("dismiss") };
@@ -40,8 +49,8 @@ describe("latex-tools PDF opening notifications", () => {
     expect(mainModule._openPdfDirect).not.toHaveBeenCalled();
 
     finish(sourcePath);
-    expect(notification.dismiss).toHaveBeenCalled();
     advanceClock(100);
+    expect(notification.dismiss).toHaveBeenCalled();
     expect(mainModule._openPdfDirect).toHaveBeenCalledOnceWith(pdfPath, {}, sourcePath);
     finish(sourcePath);
     advanceClock(100);
@@ -62,10 +71,9 @@ describe("latex-tools PDF opening notifications", () => {
   });
 
   it("waits for a newer build instead of opening the previous build's output", () => {
-    const externalPath = path.resolve("external.pdf");
     mainModule.waitForBuildAndOpen(sourcePath, pdfPath);
     finish(sourcePath);
-    mainModule.waitForBuildAndOpen(sourcePath, externalPath, true);
+    start(sourcePath);
     advanceClock(100);
 
     expect(mainModule._openPdfDirect).not.toHaveBeenCalled();
@@ -74,15 +82,14 @@ describe("latex-tools PDF opening notifications", () => {
 
     finish(sourcePath);
     advanceClock(100);
-    expect(mainModule._openPdfDirect).not.toHaveBeenCalled();
-    expect(mainModule._openPdfExternalDirect).toHaveBeenCalledOnceWith(externalPath);
+    expect(mainModule._openPdfDirect).toHaveBeenCalledOnceWith(pdfPath, {}, sourcePath);
     expect(mainModule.pendingPdfOpens.size).toBe(0);
   });
 
   it("does not open stale output when a newer build fails during the open delay", () => {
     mainModule.waitForBuildAndOpen(sourcePath, pdfPath);
     finish(sourcePath);
-    mainModule.waitForBuildAndOpen(sourcePath, pdfPath);
+    start(sourcePath);
     finish(sourcePath, "failed");
     advanceClock(100);
 
@@ -90,6 +97,23 @@ describe("latex-tools PDF opening notifications", () => {
     expect(mainModule._openPdfExternalDirect).not.toHaveBeenCalled();
     expect(mainModule.pendingPdfOpens.size).toBe(0);
     expect(lumine.notifications.addWarning).not.toHaveBeenCalled();
+  });
+
+  it("keeps waiting when a superseded build finishes and opens the latest declared artifact", () => {
+    const first = start(sourcePath);
+    mainModule.waitForBuildAndOpen(sourcePath, pdfPath);
+    const current = start(sourcePath);
+    const outputPath = path.resolve("published.pdf");
+    current.artifacts = [{ kind: "pdf", path: outputPath }];
+
+    finish(sourcePath, "cancelled", first);
+    advanceClock(100);
+    expect(notification.dismiss).not.toHaveBeenCalled();
+    expect(mainModule._openPdfDirect).not.toHaveBeenCalled();
+
+    finish(sourcePath);
+    advanceClock(100);
+    expect(mainModule._openPdfDirect).toHaveBeenCalledOnceWith(outputPath, {}, sourcePath);
   });
 
   for (const reason of ["Compiler error", "Build interrupted by user"]) {

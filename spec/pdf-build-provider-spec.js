@@ -239,6 +239,42 @@ describe("LaTeX PDF build provider", () => {
     expect(builds).toHaveBeenCalledTimes(4);
   });
 
+  it("reports active PDF writes through a physical directory alias", async () => {
+    const output = path.join(directory, "output");
+    const alias = path.join(directory, "alias");
+    const writer = path.join(directory, "writer");
+    fs.mkdirSync(output);
+    fs.symlinkSync(output, alias, process.platform === "win32" ? "junction" : "dir");
+    fs.symlinkSync(output, writer, process.platform === "win32" ? "junction" : "dir");
+    leases.push(
+      new Disposable(() => fs.unlinkSync(alias)),
+      new Disposable(() => fs.unlinkSync(writer)),
+    );
+    const outputPdf = path.join(output, "document.pdf");
+    const aliasPdf = path.join(alias, "document.pdf");
+    const outputStem = path.join(output, "document");
+    const active = { artifacts: [{ path: outputPdf, kind: "pdf" }] };
+    const jobs = spyOn(backend, "getJobs").and.returnValue([active]);
+    const changed = jasmine.createSpy("changed output identity");
+    leases.push(provider.onDidChangeBuilds(changed));
+    const realpath = spyOn(promises, "realpath").and.callThrough();
+
+    expect(await provider.resolveSource(aliasPdf)).toBeNull();
+    expect(changed).toHaveBeenCalledTimes(1);
+    realpath.calls.reset();
+    expect(provider.isBuilding(outputPdf)).toBeTrue();
+    expect(provider.isBuilding(aliasPdf)).toBeTrue();
+    expect(provider.isBuilding(path.join(alias, "other.pdf"))).toBeFalse();
+
+    active.artifacts[0].path = path.join(writer, "document.pdf");
+    active.exclusiveOutputPath = outputStem;
+    expect(provider.isBuilding(outputPdf)).toBeTrue();
+    expect(provider.isBuilding(aliasPdf)).toBeTrue();
+    expect(realpath).not.toHaveBeenCalled();
+    jobs.and.returnValue([]);
+    expect(provider.isBuilding(aliasPdf)).toBeFalse();
+  });
+
   it("honors cancellation while resolving the source", async () => {
     const inspection = await holdSourceInspection();
     const controller = new AbortController();
