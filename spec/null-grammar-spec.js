@@ -11,7 +11,7 @@ describe("latex-tools automatic builds without a grammar", () => {
     previousFileTypes = lumine.config.get("core.customFileTypes");
     const language = await lumine.packages.activatePackage("language-text");
     await language.resourceLoadPromise;
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), "latex-tools-none-"));
+    directory = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "latex-tools-none-")));
     filePath = path.join(directory, "source.tex");
     fs.writeFileSync(filePath, "source\n");
     lumine.project.setPaths([directory]);

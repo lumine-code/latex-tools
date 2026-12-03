@@ -6,7 +6,7 @@ describe("latex-tools", () => {
   let workspaceElement, mainModule, tempDirs;
 
   function makeTempDir() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "latex-tools-spec-"));
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "latex-tools-spec-")));
     tempDirs.push(dir);
     return dir;
   }

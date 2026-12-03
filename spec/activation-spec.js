@@ -23,7 +23,9 @@ describe("latex-tools bootstrap", () => {
       Object.values(require.cache).some(
         (entry) => entry?.filename === path.join(packagePath, "lib/operations.js"),
       );
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "latex-bootstrap-"));
+    const directory = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "latex-bootstrap-")),
+    );
     try {
       if (lumine.packages.isPackageLoaded("latex-tools")) {
         await lumine.packages.unloadPackage("latex-tools");

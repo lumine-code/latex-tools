@@ -14,7 +14,9 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     await lumine.packages.activatePackage("tasks");
     main = (await lumine.packages.activatePackage("latex-tools")).mainModule;
     service = main.buildService;
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), "latex-shared-build-"));
+    directory = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "latex-shared-build-")),
+    );
     source = path.join(directory, "document.tex");
     fs.writeFileSync(source, "% !TEX program = xelatex\n\\documentclass{article}\n");
     const stat = fs.promises.stat;
@@ -60,9 +62,9 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     await lumine.packages.deactivatePackage("latex-tools");
     lumine.project.setPaths(previousPaths);
     await lumine.fileWatchClient.settlePendingTeardown();
-    const owned = fs.realpathSync(directory);
+    const owned = fs.realpathSync.native(directory);
     if (
-      path.dirname(owned) !== fs.realpathSync(os.tmpdir()) ||
+      path.dirname(owned) !== fs.realpathSync.native(os.tmpdir()) ||
       !path.basename(owned).startsWith("latex-shared-build-")
     )
       throw new Error("Unsafe fixture cleanup");

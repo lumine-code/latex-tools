@@ -10,7 +10,9 @@ describe("LaTeX automatic compilation source paths", () => {
   beforeEach(async () => {
     jasmine.useRealClock();
     previousPaths = lumine.project.getPaths();
-    directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "latex-observed-inputs-")));
+    directory = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "latex-observed-inputs-")),
+    );
     source = path.join(directory, "document.tex");
     chapter = path.join(directory, "chapter.tex");
     figure = path.join(directory, "generated.pdf");
@@ -48,9 +50,9 @@ describe("LaTeX automatic compilation source paths", () => {
     await lumine.packages.deactivatePackage("latex-tools");
     lumine.project.setPaths(previousPaths);
     await lumine.fileWatchClient.settlePendingTeardown();
-    const owned = fs.realpathSync(directory);
+    const owned = fs.realpathSync.native(directory);
     if (
-      path.dirname(owned) !== fs.realpathSync(os.tmpdir()) ||
+      path.dirname(owned) !== fs.realpathSync.native(os.tmpdir()) ||
       !path.basename(owned).startsWith("latex-observed-inputs-")
     )
       throw new Error("Unsafe observed input fixture cleanup");

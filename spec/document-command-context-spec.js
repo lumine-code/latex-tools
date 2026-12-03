@@ -9,7 +9,9 @@ describe("LaTeX document command context", () => {
     jasmine.attachToDOM(lumine.workspace.getElement());
     const language = await lumine.packages.activatePackage("language-text");
     await language.resourceLoadPromise;
-    directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "latex-document-command-")));
+    directory = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "latex-document-command-")),
+    );
     source = path.join(directory, "document.tex");
     pdf = source.replace(/\.tex$/, ".pdf");
     fs.writeFileSync(source, "source");
@@ -26,9 +28,9 @@ describe("LaTeX document command context", () => {
     await lumine.packages.deactivatePackage("latex-tools");
     editor?.destroy();
     await lumine.fileWatchClient.settlePendingTeardown();
-    const owned = fs.realpathSync(directory);
+    const owned = fs.realpathSync.native(directory);
     if (
-      path.dirname(owned) !== fs.realpathSync(os.tmpdir()) ||
+      path.dirname(owned) !== fs.realpathSync.native(os.tmpdir()) ||
       !path.basename(owned).startsWith("latex-document-command-")
     )
       throw new Error("Unsafe fixture cleanup");
