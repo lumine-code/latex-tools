@@ -1,9 +1,9 @@
 {
   "title": "latex-tools",
   "description": "Compile a LaTeX document and inspect the generated PDF beside its source.",
-  "recordedOn": "2026-11-21",
-  "sourceRevision": "bf8dc1e2951cbb47d670302af263cef8875cb8a8",
-  "themeSourceRevision": "e477cb9a3576f124b0d415183e8d608fbae0182e",
+  "recordedOn": "2026-12-07",
+  "sourceRevision": "3f8f6886a6144b73324d42594c5b74a037152e27",
+  "themeSourceRevision": "5591ab4c423b316c073066d397263416af6adb46",
   "mode": "normal",
   "fontSettings": "default",
   "scenario": "demo.js",
@@ -11,8 +11,8 @@
   "environment": {
     "platform": "win32",
     "arch": "x64",
-    "electron": "45.4.1",
-    "chrome": "156.0.8078.100",
+    "electron": "45.6.1",
+    "chrome": "156.0.8078.129",
     "devicePixelRatio": 1,
     "locale": "en-GB",
     "fontFamily": "Fira Code, Menlo, DejaVu Sans Mono, Consolas, monospace",
@@ -21,40 +21,40 @@
   },
   "viewport": { "width": 1250, "height": 760 },
   "cornerRadius": 10,
-  "privacy": { "version": 1, "location": "workspace-scratch", "textChecked": true },
+  "privacy": { "version": 1, "location": "local-scratch", "textChecked": true },
   "sources": {
     "editor": {
-      "revision": "cf34da37fdbcc4f64bb7f28a3aeec9dc2f84f78d",
-      "dirty": true,
-      "workingTreeHash": "cc4aac29731b750f6dae1bbbdee78ff23b50366519c108e55762d9b40ed06b30"
+      "revision": "9b79ba17dfe370807d924fb043f459d734006ba1",
+      "dirty": false,
+      "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "package": {
-      "revision": "bf8dc1e2951cbb47d670302af263cef8875cb8a8",
+      "revision": "3f8f6886a6144b73324d42594c5b74a037152e27",
       "dirty": false,
       "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "latex-tools": {
-      "revision": "bf8dc1e2951cbb47d670302af263cef8875cb8a8",
+      "revision": "3f8f6886a6144b73324d42594c5b74a037152e27",
       "dirty": false,
       "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "language-latex": {
-      "revision": "b63757013aca06436ea26a052eb1d94f9df28754",
+      "revision": "d0f008efb77e6969b221ff3e4c4df4f26e5e2ada",
       "dirty": false,
       "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "one-theme": {
-      "revision": "e477cb9a3576f124b0d415183e8d608fbae0182e",
+      "revision": "5591ab4c423b316c073066d397263416af6adb46",
       "dirty": false,
       "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "pdf-view": {
-      "revision": "1b6b9daea156366eb1e5cfee05f7e1d9ac84255c",
-      "dirty": false,
-      "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "revision": "c68a0476c6808abc4cc7820da2ff501c56fcde42",
+      "dirty": true,
+      "workingTreeHash": "ae3c30670642de88fc6e1593eb646d56d3dfc7ffa7a2b4d6e2b29d63bf8eae16"
     },
     "tasks": {
-      "revision": "330d49fe93234a197a78766e42757e42b32ca2ef",
+      "revision": "ae021a6f3cb1a19ebe4be6fa82edfb44e163dd9e",
       "dirty": false,
       "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     }
@@ -71,7 +71,7 @@
       "label": "Compile a LaTeX document and inspect the generated PDF beside its source.",
       "width": 1250,
       "height": 760,
-      "sha256": "f640ea56a3fa61b46c30b7f3c1f4c7301ab2bf7cbd1d784289e75fe2fd9f1adb"
+      "sha256": "034fee5dc4d51b45e6d32d2fdeaaa52b95c0c807533a1418cfb1d66f9a0c2de1"
     }
   ]
 }
