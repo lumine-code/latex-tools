@@ -5,7 +5,7 @@ const { createRequire } = require("node:module");
 const { CompositeDisposable } = require("lumine");
 
 describe("latex-tools observed file opening gestures", () => {
-  let list, host, model, chooser, external, scratch, selectedPath, rootPath, items, leases;
+  let list, host, model, external, scratch, selectedPath, rootPath, items, leases;
 
   beforeEach(async () => {
     jasmine.useRealClock();
@@ -31,7 +31,6 @@ describe("latex-tools observed file opening gestures", () => {
       outputDisplayPath: "output.pdf",
     }));
     spyOn(list, "buildItems").and.callFake(() => items);
-    chooser = (await lumine.packages.activatePackage("launcher")).mainModule;
     external = (await lumine.packages.activatePackage("open-external")).mainModule;
     spyOn(lumine.shell, "openPath").and.resolveTo("");
     spyOn(lumine.shell, "showItemInFolder").and.resolveTo();
@@ -139,14 +138,26 @@ describe("latex-tools observed file opening gestures", () => {
     return result;
   }
 
+  function provideLauncher() {
+    const open = jasmine.createSpy("launcher.open").and.resolveTo();
+    const lease = lumine.packages.serviceHub.provide("launcher", "1.0.0", {
+      open,
+      create: async () => {},
+    });
+    leases.add(lease);
+    return { open, lease };
+  }
+
   it("pushes Launcher for the clicked source file instead of its compile root", async () => {
+    const chooser = (await lumine.packages.activatePackage("launcher")).mainModule;
     const result = await click({ altKey: true });
     expect(result.status).toBe("success");
     expect(result.command).toBe("latex-tools:open");
-    const child = chooser.pickers.get(lumine.workspace.getMainWindow());
+    const child = chooser.pickers.get(host.window);
     expect(child.context.path).toBe(selectedPath);
     expect(child.context.path).not.toBe(rootPath);
     expect(child.context.window).toBe(host.window);
+    expect(child.context.pane).toBe(host.window.getEditorContainer().getActivePane());
     expect(child.host.isVisible()).toBe(true);
     expect(host.isVisible()).toBe(false);
     expect(lumine.workspace.getModalTrail()).toEqual(["Observed Files", "Open"]);
@@ -157,6 +168,7 @@ describe("latex-tools observed file opening gestures", () => {
   });
 
   it("opens the selected observed file through Alt-Enter", async () => {
+    const chooser = (await lumine.packages.activatePackage("launcher")).mainModule;
     await model.selectItemById(selectedPath);
     const finished = nextAction();
     const event = new KeyboardEvent("keydown", {
@@ -171,6 +183,68 @@ describe("latex-tools observed file opening gestures", () => {
     const result = await finished;
     expect(result.command).toBe("latex-tools:open");
     expect(chooser.pickers.get(host.window).context.path).toBe(selectedPath);
+  });
+
+  it("keeps the list and reports an error when Launcher is unavailable", async () => {
+    expect(lumine.packages.isPackageActive("launcher")).toBe(false);
+
+    const result = await click({ altKey: true });
+
+    expect(result.status).toBe("error");
+    expect(model.getStatus()).toEqual({
+      type: "error",
+      message: "The Launcher package is not available.",
+    });
+    expect(host.isVisible()).toBe(true);
+    expect(model.getSelectedItem().filePath).toBe(selectedPath);
+    expect(lumine.packages.isPackageActive("launcher")).toBe(false);
+  });
+
+  it("uses the newest live Launcher service after either provider withdraws", async () => {
+    const older = provideLauncher();
+    const newer = provideLauncher();
+    const options = { path: selectedPath, pane: host.window.getEditorContainer().getActivePane() };
+
+    expect((await click({ altKey: true })).status).toBe("success");
+    expect(newer.open).toHaveBeenCalledOnceWith(options);
+    expect(older.open).not.toHaveBeenCalled();
+
+    newer.lease.dispose();
+    expect((await click({ altKey: true })).status).toBe("success");
+    expect(older.open).toHaveBeenCalledOnceWith(options);
+
+    const replacement = provideLauncher();
+    older.lease.dispose();
+    expect((await click({ altKey: true })).status).toBe("success");
+    expect(replacement.open).toHaveBeenCalledOnceWith(options);
+    expect(older.open).toHaveBeenCalledTimes(1);
+    expect(newer.open).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the list window's pane when another window has the active document pane", async () => {
+    const { open } = provideLauncher();
+    const pane = host.window.getEditorContainer().getActivePane();
+    const otherWindow = await lumine.workspace.openEditorWindow({ show: false });
+    try {
+      const otherPane = otherWindow.getEditorContainer().getActivePane();
+      otherPane.activate();
+      expect(lumine.workspace.getCenter().getActivePane()).toBe(otherPane);
+
+      expect((await click({ altKey: true })).status).toBe("success");
+      expect(open).toHaveBeenCalledOnceWith({ path: selectedPath, pane });
+    } finally {
+      await lumine.workspace.closeEditorWindow(otherWindow);
+    }
+  });
+
+  it("does not request Launcher for an already cancelled action", () => {
+    const { open } = provideLauncher();
+    const signal = AbortSignal.abort();
+
+    expect(() =>
+      list.performPathAction({ item: items[1], signal }, "choose-opener"),
+    ).toThrowMatching((error) => error === signal.reason);
+    expect(open).not.toHaveBeenCalled();
   });
 
   for (const pending of [false, true])
@@ -209,6 +283,7 @@ describe("latex-tools observed file opening gestures", () => {
   });
 
   it("removes row modifier handlers when filtering retires the row", async () => {
+    const { open } = provideLauncher();
     const retired = rowFor(selectedPath);
     await model.setQuery("first");
     const event = new MouseEvent("click", {
@@ -220,7 +295,7 @@ describe("latex-tools observed file opening gestures", () => {
     retired.querySelector(".primary-line").dispatchEvent(event);
     await flushMicrotasks();
     expect(event.defaultPrevented).toBe(false);
-    expect(chooser.pickers.size).toBe(0);
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("binds the standard local Enter variants and advertises no F12 aliases", () => {
@@ -248,6 +323,7 @@ describe("latex-tools observed file opening gestures", () => {
       "uses " + (ctrlKey ? "Ctrl-Shift-click" : "Shift-click") + " only to select the clicked row",
       async () => {
         const open = spyOn(lumine.workspace, "open").and.callThrough();
+        const launcher = provideLauncher();
         const actions = jasmine.createSpy("finished action");
         const lease = model.onDidFinishAction(actions);
         const event = new MouseEvent("click", {
@@ -265,7 +341,7 @@ describe("latex-tools observed file opening gestures", () => {
         expect(actions).not.toHaveBeenCalled();
         expect(host.isVisible()).toBe(true);
         expect(lumine.application.openWindow).not.toHaveBeenCalled();
-        expect(chooser.pickers.size).toBe(0);
+        expect(launcher.open).not.toHaveBeenCalled();
         expect(open).not.toHaveBeenCalled();
         expect(lumine.shell.openPath).not.toHaveBeenCalled();
         expect(lumine.shell.showItemInFolder).not.toHaveBeenCalled();

@@ -81,6 +81,7 @@ Actions shown for `.latex-tools-observed-files-list`:
 - [`latex.synctex`](docs/latex.synctex.md): provides forward and backward synchronization between LaTeX source and PDF.
 - [`pdf-view.build-provider`](https://github.com/lumine-code/pdf-view/blob/master/docs/pdf-view.build-provider.md): resolves PDF ownership, validates restored source hints against the root PDF path, and routes PDF View builds through LaTeX Tools.
 - [`tasks`](https://github.com/lumine-code/tasks/blob/master/docs/tasks.md): consumed to register the `latex-tools` provider and share compilation jobs, output, diagnostics, PDF artifacts and file observation.
+- `launcher`: consumed to choose how and where to open an observed source file.
 - `open-external`: consumed to open generated PDFs in an external viewer.
 
 ## Contributing
