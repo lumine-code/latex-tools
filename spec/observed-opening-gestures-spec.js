@@ -72,22 +72,29 @@ describe("latex-tools observed file opening gestures", () => {
     return model.getElement().querySelectorAll('[role="option"]')[index];
   }
 
-  it("restores selection within the filtered results after an item update", async () => {
-    await model.setQuery("first");
-    await expectAsync(list.update(1)).toBeResolved();
-    expect(model.getMatchCount()).toBe(1);
-    expect(model.getSelectedItem()).toBe(items[0]);
+  it("selects the next filtered row when a refresh removes the selected file", async () => {
+    items = [...items, { filePath: rootPath, displayPath: path.basename(rootPath) }];
+    await list.update();
+    await model.setQuery("tex");
+    const [first, selected, next] = model.getFilteredItems();
+    await model.selectItemById(selected.filePath);
+
+    items = items.filter((item) => item.filePath !== selected.filePath);
+    await list.update();
+
+    expect(model.getFilteredItems()).toEqual([first, next]);
+    expect(model.getSelectedItem()).toBe(next);
   });
 
-  it("does not restore an index when the active filter has no results", async () => {
+  it("keeps the selection empty when the active filter has no results", async () => {
     await model.setQuery("no-such-observed-file-987654321");
-    await expectAsync(list.update(0)).toBeResolved();
+    await expectAsync(list.update()).toBeResolved();
     expect(model.getSelectedItem()).toBeNull();
   });
 
   it("preserves a newer query while an observed source update settles", async () => {
     await model.setQuery("first");
-    const updating = list.update(1);
+    const updating = list.update();
     await model.clearQuery();
     await updating;
     expect(model.getQuery()).toBe("");
