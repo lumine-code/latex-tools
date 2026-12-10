@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createRequire } = require("node:module");
-const { CompositeDisposable } = require("lumine");
+const { CompositeDisposable, Disposable } = require("lumine");
 
 describe("latex-tools observed file opening gestures", () => {
   let list, host, model, external, scratch, selectedPath, rootPath, items, leases;
@@ -158,6 +158,12 @@ describe("latex-tools observed file opening gestures", () => {
     expect(child.context.path).not.toBe(rootPath);
     expect(child.context.window).toBe(host.window);
     expect(child.context.pane).toBe(host.window.getEditorContainer().getActivePane());
+    expect(
+      child.host
+        .getModel()
+        .getItems()
+        .map(({ id }) => id),
+    ).toEqual(jasmine.arrayContaining(["open-external", "open-external:show"]));
     expect(child.host.isVisible()).toBe(true);
     expect(host.isVisible()).toBe(false);
     expect(lumine.workspace.getModalTrail()).toEqual(["Observed Files", "Open"]);
@@ -237,14 +243,20 @@ describe("latex-tools observed file opening gestures", () => {
     }
   });
 
-  it("does not request Launcher for an already cancelled action", () => {
+  it("does not call opening services for already cancelled actions", () => {
     const { open } = provideLauncher();
+    const externalOpen = spyOn(external, "openExternal");
+    const show = spyOn(external, "showInFolder");
     const signal = AbortSignal.abort();
 
-    expect(() =>
-      list.performPathAction({ item: items[1], signal }, "choose-opener"),
-    ).toThrowMatching((error) => error === signal.reason);
+    for (const mode of ["choose-opener", "open-external", "show-in-folder"]) {
+      expect(() => list.performPathAction({ item: items[1], signal }, mode)).toThrowMatching(
+        (error) => error === signal.reason,
+      );
+    }
     expect(open).not.toHaveBeenCalled();
+    expect(externalOpen).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
   });
 
   for (const pending of [false, true])
@@ -260,19 +272,65 @@ describe("latex-tools observed file opening gestures", () => {
       expect(lumine.workspace.paneForItem(editor).getPendingItem() === editor).toBe(pending);
     });
 
-  for (const [modifiers, method, command] of [
-    [{ ctrlKey: true, altKey: true }, "openExternal", "open-external"],
-    [{ altKey: true, shiftKey: true }, "showInFolder", "show-in-folder"],
+  for (const [modifiers, method, shellMethod, command] of [
+    [{ ctrlKey: true, altKey: true }, "openExternal", "openPath", "open-external"],
+    [{ altKey: true, shiftKey: true }, "showInFolder", "showItemInFolder", "show-in-folder"],
   ])
     it("runs " + command + " exactly once for the clicked source file", async () => {
-      const action = spyOn(external, method).and.resolveTo("");
+      const workspaceOpen = spyOn(lumine.workspace, "open");
+      const decline = jasmine.createSpy("external handler").and.resolveTo(undefined);
+      leases.add(external.registerHandler({ priority: 100, [method]: decline }));
       const result = await click(modifiers);
       expect(result.status).toBe("success");
       expect(result.command).toBe("latex-tools:" + command);
-      expect(action).toHaveBeenCalledOnceWith(selectedPath);
+      expect(decline).toHaveBeenCalledOnceWith(selectedPath);
+      expect(lumine.shell[shellMethod]).toHaveBeenCalledOnceWith(selectedPath);
+      expect(workspaceOpen).not.toHaveBeenCalled();
       expect(lumine.workspace.getPaneItems()).toEqual([]);
       expect(lumine.application.openWindow).not.toHaveBeenCalled();
     });
+
+  it("routes actions to the newest available service and reports the last withdrawal", async () => {
+    await lumine.packages.deactivatePackage("open-external");
+    const workspaceOpen = spyOn(lumine.workspace, "open");
+    const offer = (name) => {
+      const api = {
+        openExternal: jasmine.createSpy(`${name} open`).and.resolveTo(""),
+        showInFolder: jasmine.createSpy(`${name} reveal`).and.resolveTo(""),
+        registerHandler: () => new Disposable(),
+      };
+      const lease = lumine.packages.serviceHub.provide("open-external", "1.0.0", api);
+      leases.add(lease);
+      return { api, lease };
+    };
+    const older = offer("older");
+    const newer = offer("newer");
+
+    expect((await click({ ctrlKey: true, altKey: true })).status).toBe("success");
+    expect(newer.api.openExternal).toHaveBeenCalledOnceWith(selectedPath);
+    expect(older.api.openExternal).not.toHaveBeenCalled();
+
+    newer.lease.dispose();
+    await host.show();
+    expect((await click({ altKey: true, shiftKey: true })).status).toBe("success");
+    expect(older.api.showInFolder).toHaveBeenCalledOnceWith(selectedPath);
+    expect(newer.api.showInFolder).not.toHaveBeenCalled();
+
+    older.lease.dispose();
+    await host.show();
+    const result = await click({ altKey: true, shiftKey: true });
+    expect(result.status).toBe("error");
+    expect(model.getStatus()).toEqual({
+      type: "error",
+      message: "The Open External service is not available.",
+    });
+    expect(host.isVisible()).toBe(true);
+    expect(model.getSelectedItem().filePath).toBe(selectedPath);
+    expect(older.api.showInFolder).toHaveBeenCalledTimes(1);
+    expect(workspaceOpen).not.toHaveBeenCalled();
+    expect(lumine.shell.openPath).not.toHaveBeenCalled();
+    expect(lumine.shell.showItemInFolder).not.toHaveBeenCalled();
+  });
 
   it("retains native error state and the picker when a system action fails", async () => {
     spyOn(external, "showInFolder").and.rejectWith(new Error("Reveal failed"));
