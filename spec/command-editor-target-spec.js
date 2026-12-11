@@ -86,7 +86,12 @@ describe("LaTeX Tools document command targets", () => {
       else if (command === "toggle-compile-on-save") {
         expect(main.isCompileOnSaveEnabledForFile(target)).toBe(true);
         expect(main.isCompileOnSaveEnabledForFile(first.getPath())).toBe(false);
-      } else expect(main.syncToPdf).toHaveBeenCalledOnceWith(target, 1, 1);
+      } else {
+        expect(main.syncToPdf).toHaveBeenCalledTimes(1);
+        const [file, line, column, { signal }] = main.syncToPdf.calls.mostRecent().args;
+        expect([file, line, column]).toEqual([target, 1, 1]);
+        expect(typeof signal.addEventListener).toBe("function");
+      }
     });
   }
   it("keeps workspace compilation using the active editor", async () => {

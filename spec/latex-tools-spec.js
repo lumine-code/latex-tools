@@ -189,37 +189,127 @@ describe("latex-tools", () => {
   });
 
   describe("forward SyncTeX", () => {
-    let sourceEditor;
+    let sourceEditor, opener;
 
     afterEach(() => {
+      opener?.dispose();
+      opener = null;
       sourceEditor?.destroy();
     });
 
-    it("opens the PDF and returns focus to its source", async () => {
+    async function prepareView({ whenReady = async () => {}, open = (item) => item } = {}) {
       const sourceFile = path.join(makeTempDir(), "document.tex");
       const pdfFile = sourceFile.replace(/\.tex$/, ".pdf");
       fs.writeFileSync(sourceFile, "source");
-      sourceEditor = await lumine.workspace.open(sourceFile);
+      const workspace = lumine.workspace;
+      sourceEditor = await workspace.open(sourceFile);
+      const sourcePane = workspace.paneForItem(sourceEditor);
+      spyOn(workspace, "getFocusedWindow").and.returnValue(sourcePane.getContainer().getWindow());
       const sourceView = lumine.views.getView(sourceEditor);
       const focusSource = spyOn(sourceView, "focus");
       const viewer = {
-        whenReady: jasmine.createSpy("whenReady").and.returnValue(Promise.resolve()),
+        element: document.createElement("div"),
+        getPath: () => pdfFile,
+        getURI: () => pdfFile,
+        whenReady: jasmine.createSpy("whenReady").and.callFake(whenReady),
         scrollToPosition: jasmine.createSpy("scrollToPosition"),
       };
+      opener = workspace.addPathOpener({
+        id: "spec-synctex-viewer",
+        label: "SyncTeX test viewer",
+        canOpen: (candidate) => candidate === pdfFile,
+        open: () => open(viewer),
+      });
+      return { workspace, sourcePane, focusSource, viewer, pdfFile };
+    }
+
+    it("displays the exact first page beside the source and keeps source focus", async () => {
+      const { workspace, sourcePane, focusSource, viewer, pdfFile } = await prepareView();
       spyOn(mainModule, "syncToPdf").and.returnValue(
-        Promise.resolve({ pdfPath: pdfFile, page: 3, x: 12, y: 34 }),
+        Promise.resolve({ pdfPath: pdfFile, page: 1, x: 12, y: 34 }),
       );
-      const open = spyOn(lumine.workspace, "open").and.returnValue(Promise.resolve(viewer));
 
       await mainModule.synctex();
 
-      expect(open).toHaveBeenCalledWith(pdfFile, {
-        split: "right",
-        searchAllPanes: true,
-      });
+      expect(workspace.getActivePane()).toBe(sourcePane);
+      expect(workspace.paneForItem(viewer)).toBe(sourcePane.findRightmostSibling());
       expect(viewer.whenReady).toHaveBeenCalled();
-      expect(viewer.scrollToPosition).toHaveBeenCalledWith(2, 12, 34);
+      const [page, x, y, { signal }] = viewer.scrollToPosition.calls.mostRecent().args;
+      expect([page, x, y]).toEqual([1, 12, 34]);
+      expect(typeof signal.addEventListener).toBe("function");
       expect(focusSource).toHaveBeenCalled();
+    });
+
+    it("retires the earlier lookup without waiting for its late result", async () => {
+      const { viewer, pdfFile } = await prepareView();
+      const earlier = Promise.withResolvers();
+      const sync = spyOn(mainModule, "syncToPdf").and.returnValues(
+        earlier.promise,
+        Promise.resolve({ pdfPath: pdfFile, page: 2, x: 12, y: 34 }),
+      );
+      const first = mainModule.synctex();
+      const firstSignal = sync.calls.mostRecent().args[3].signal;
+      const second = mainModule.synctex();
+      await Promise.all([first, second]);
+      expect(firstSignal.aborted).toBeTrue();
+      earlier.resolve({ pdfPath: pdfFile, page: 1, x: 0, y: 0 });
+      await flushMicrotasks();
+      expect(viewer.scrollToPosition).toHaveBeenCalledTimes(1);
+      expect(viewer.scrollToPosition.calls.mostRecent().args[0]).toBe(2);
+    });
+
+    it("abandons a pending viewer readiness wait after focus moves to another pane", async () => {
+      const readiness = Promise.withResolvers();
+      const waiting = Promise.withResolvers();
+      const { workspace, sourcePane, focusSource, viewer, pdfFile } = await prepareView({
+        whenReady: () => {
+          waiting.resolve();
+          return readiness.promise;
+        },
+      });
+      const otherPane = sourcePane.splitDown({ activate: false });
+      spyOn(mainModule, "syncToPdf").and.resolveTo({ pdfPath: pdfFile, page: 1, x: 12, y: 34 });
+      const syncing = mainModule.synctex();
+      try {
+        await waiting.promise;
+        otherPane.activate();
+        await syncing;
+        readiness.resolve();
+        await flushMicrotasks();
+        expect(workspace.getActivePane()).toBe(otherPane);
+        expect(viewer.scrollToPosition).not.toHaveBeenCalled();
+        expect(focusSource).not.toHaveBeenCalled();
+      } finally {
+        readiness.resolve();
+        await syncing;
+      }
+    });
+
+    it("leaves the selected pane alone when an obsolete PDF opener finally returns", async () => {
+      const opening = Promise.withResolvers();
+      const opened = Promise.withResolvers();
+      const { workspace, sourcePane, focusSource, viewer, pdfFile } = await prepareView({
+        open: () => {
+          opening.resolve();
+          return opened.promise;
+        },
+      });
+      const otherPane = sourcePane.splitDown({ activate: false });
+      spyOn(mainModule, "syncToPdf").and.resolveTo({ pdfPath: pdfFile, page: 1, x: 12, y: 34 });
+      const syncing = mainModule.synctex();
+      try {
+        await opening.promise;
+        otherPane.activate();
+        await syncing;
+        opened.resolve(viewer);
+        await flushMicrotasks();
+        expect(workspace.getActivePane()).toBe(otherPane);
+        expect(workspace.paneForItem(viewer)).toBeUndefined();
+        expect(focusSource).not.toHaveBeenCalled();
+      } finally {
+        opened.resolve(viewer);
+        await syncing;
+      }
     });
   });
 
