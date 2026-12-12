@@ -54,6 +54,68 @@ describe("LaTeX document command context", () => {
     await main.compile(pdfEvent());
     expect(main.runCompilation).toHaveBeenCalledOnceWith(source);
   });
+
+  it("uses the renamed source in the PDF's window without scanning editors or resolving aliases", async () => {
+    const workspace = lumine.workspace;
+    const extra = await workspace.openEditorWindow({ show: false });
+    const pane = extra.getEditorContainer().getActivePane();
+    const copy = await workspace.open(source, { pane });
+    expect(copy).not.toBe(editor);
+    expect(copy.getBuffer()).toBe(editor.getBuffer());
+    const documentPane = pane.splitRight({ activate: false });
+    const renamed = path.join(directory, "renamed.tex");
+    editor.getBuffer().setPath(renamed);
+    const context = {
+      documentPane,
+      documentItem: { filePath: renamed.replace(/\.tex$/, ".pdf") },
+    };
+    const scan = spyOn(workspace, "getTextEditors").and.callThrough();
+    const resolve = spyOn(fs.realpathSync, "native").and.callThrough();
+    const observe = spyOn(main, "setCompileOnSaveForFile");
+    expect(main.editorForPath(renamed, context)).toBe(copy);
+    expect(main.editorForPath(renamed, { documentPane: workspace.paneForItem(editor) })).toBe(
+      editor,
+    );
+    main.disableCompileOnSave(copy.id);
+    expect(observe).toHaveBeenCalledOnceWith(renamed, false);
+    expect(scan).not.toHaveBeenCalled();
+    expect(resolve).not.toHaveBeenCalled();
+    spyOn(main, "getRootFilePath").and.returnValue(renamed);
+    spyOn(editor, "save").and.resolveTo();
+    spyOn(copy, "getFileState").and.returnValue("modified");
+    spyOn(copy, "save").and.resolveTo();
+    await main.compile({ context });
+    expect(copy.save).toHaveBeenCalledTimes(1);
+    expect(editor.save).not.toHaveBeenCalled();
+    expect(main.runCompilation).toHaveBeenCalledOnceWith(renamed);
+  });
+
+  it("looks up each included document by path without walking unrelated editors", () => {
+    const root = path.join(directory, "main.tex");
+    const chapters = Array.from({ length: 10 }, (_, index) => `chapter-${index}`);
+    fs.writeFileSync(root, chapters.map((name) => `\\input{${name}}`).join("\n"));
+    for (const name of chapters) fs.writeFileSync(path.join(directory, name + ".tex"), "text");
+    const scan = spyOn(lumine.workspace, "getTextEditors").and.callThrough();
+    const paths = spyOn(lumine.workspace, "getTextEditorsForPath").and.callThrough();
+    expect(main.getDiagnosticPaths(root)).toHaveSize(chapters.length + 1);
+    expect(paths.calls.count()).toBe(chapters.length + 1);
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  it("finds the editor opened through a directory alias when Tasks supplies the physical path", () => {
+    const real = path.join(directory, "actual");
+    const alias = path.join(directory, "alias");
+    fs.mkdirSync(real);
+    fs.writeFileSync(path.join(real, "chapter.tex"), "text");
+    fs.symlinkSync(real, alias, process.platform === "win32" ? "junction" : "dir");
+    try {
+      editor.getBuffer().setPath(path.join(alias, "chapter.tex"));
+      expect(main.editorForPath(path.join(real, "chapter.tex"))).toBe(editor);
+    } finally {
+      editor.getBuffer().setPath(source);
+      fs.unlinkSync(alias);
+    }
+  });
   it("observes the PDF's source through the shared build service", () => {
     const observe = spyOn(main, "setCompileOnSaveForFile").and.returnValue(true);
     main.toggleCompileOnSave(pdfEvent());
@@ -101,14 +163,22 @@ describe("LaTeX document command context", () => {
     event.context.documentPane = pane;
     const open = spyOn(lumine.workspace, "open").and.resolveTo({});
     await main.openDocumentPair(event);
-    expect(open).toHaveBeenCalledOnceWith(source, { split: "left", pane, searchAllPanes: true });
+    expect(open).toHaveBeenCalledOnceWith(source, {
+      split: "left",
+      pane,
+      searchAllPanes: "window",
+    });
   });
   it("splits a source's PDF into its invoking pane", async () => {
     const pane = lumine.workspace.paneForItem(editor);
     await main.openDocumentPair({
       context: { embeddedEditor: editor, documentItem: editor, documentPane: pane },
     });
-    expect(main._openPdfDirect).toHaveBeenCalledOnceWith(pdf, { split: "right", pane }, source);
+    expect(main._openPdfDirect).toHaveBeenCalledOnceWith(
+      pdf,
+      { split: "right", pane, searchAllPanes: "window" },
+      source,
+    );
   });
 
   it("associates an existing PDF with its closed root when opened from a chapter", async () => {

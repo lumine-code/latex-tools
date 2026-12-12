@@ -132,7 +132,6 @@ describe("latex-tools", () => {
         context: { documentItem: { filePath: sourceFile.replace(/\.tex$/, ".pdf") } },
       };
       spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(null);
-      spyOn(lumine.workspace, "getTextEditors").and.returnValue([]);
       spyOn(mainModule, "checkBuildStatus").and.returnValue(false);
       spyOn(mainModule, "runCompilation");
 
@@ -171,7 +170,9 @@ describe("latex-tools", () => {
             }),
         ),
       };
-      spyOn(lumine.workspace, "getTextEditors").and.returnValue([childEditor, rootEditor]);
+      spyOn(lumine.workspace, "getTextEditorsForPath").and.callFake((file) =>
+        [childEditor, rootEditor].filter((editor) => editor.getPath() === file),
+      );
       spyOn(mainModule, "checkBuildStatus").and.returnValue(false);
       spyOn(mainModule, "runCompilation");
 
