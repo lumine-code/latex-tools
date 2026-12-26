@@ -267,14 +267,7 @@ describe("LaTeX execution actions", () => {
     result.job.state = "passed";
     const originalAssociation = t.mock.method(service, "associateArtifact");
     const otherAssociation = t.mock.method(alternate, "associateArtifact");
-    const open = t.mock.method(
-      lumine.workspace,
-      "open",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({}),
-    );
+    const open = t.mock.method(lumine.workspace, "open", globalThis.mockResult.resolve({}));
 
     assert.equal(await actions[0].run(result.job, new AbortController().signal), true);
 
@@ -292,14 +285,7 @@ describe("LaTeX execution actions", () => {
     leases.push(second);
     const alternateProvider = alternate.providers.get("latex-tools").provider;
     const { result, action } = await collected(undefined, alternateProvider);
-    const open = t.mock.method(
-      lumine.workspace,
-      "open",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({}),
-    );
+    const open = t.mock.method(lumine.workspace, "open", globalThis.mockResult.resolve({}));
     edge.dispose();
 
     assert.equal(await action.run(result.job, new AbortController().signal), true);

@@ -33,12 +33,7 @@ describe("LaTeX shared build status ownership", () => {
   });
   it("does not subscribe when a status-bar service appears", async (t) => {
     await lumine.packages.deactivatePackage("tasks");
-    const observeWindows = t.mock.fn(
-      (
-        (value) => () =>
-          value
-      )(new Disposable()),
-    );
+    const observeWindows = t.mock.fn(globalThis.mockResult.value(new Disposable()));
     lease = lumine.packages.serviceHub.provide("status-bar", "2.0.0", { observeWindows });
     assert.equal(observeWindows.mock.callCount(), 0);
   });

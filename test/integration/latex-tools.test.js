@@ -210,10 +210,7 @@ describe("latex-tools", () => {
       t.mock.method(
         workspace,
         "getFocusedWindow",
-        (
-          (value) => () =>
-            value
-        )(sourcePane.getContainer().getWindow()),
+        globalThis.mockResult.value(sourcePane.getContainer().getWindow()),
       );
       const sourceView = lumine.views.getView(sourceEditor);
       const focusSource = t.mock.method(sourceView, "focus", () => {});
@@ -238,10 +235,7 @@ describe("latex-tools", () => {
       t.mock.method(
         mainModule,
         "syncToPdf",
-        (
-          (value) => () =>
-            value
-        )(Promise.resolve({ pdfPath: pdfFile, page: 1, x: 12, y: 34 })),
+        globalThis.mockResult.value(Promise.resolve({ pdfPath: pdfFile, page: 1, x: 12, y: 34 })),
       );
 
       await mainModule.synctex();
@@ -261,10 +255,10 @@ describe("latex-tools", () => {
       const sync = t.mock.method(
         mainModule,
         "syncToPdf",
-        (
-          (values) => () =>
-            values.shift()
-        )([earlier.promise, Promise.resolve({ pdfPath: pdfFile, page: 2, x: 12, y: 34 })]),
+        globalThis.mockResult.sequence([
+          earlier.promise,
+          Promise.resolve({ pdfPath: pdfFile, page: 2, x: 12, y: 34 }),
+        ]),
       );
       const first = mainModule.synctex();
       const firstSignal = sync.mock.calls.at(-1).arguments[3].signal;
@@ -290,10 +284,7 @@ describe("latex-tools", () => {
       t.mock.method(
         mainModule,
         "syncToPdf",
-        (
-          (value) => () =>
-            Promise.resolve(value)
-        )({ pdfPath: pdfFile, page: 1, x: 12, y: 34 }),
+        globalThis.mockResult.resolve({ pdfPath: pdfFile, page: 1, x: 12, y: 34 }),
       );
       const syncing = mainModule.synctex();
       try {
@@ -324,10 +315,7 @@ describe("latex-tools", () => {
       t.mock.method(
         mainModule,
         "syncToPdf",
-        (
-          (value) => () =>
-            Promise.resolve(value)
-        )({ pdfPath: pdfFile, page: 1, x: 12, y: 34 }),
+        globalThis.mockResult.resolve({ pdfPath: pdfFile, page: 1, x: 12, y: 34 }),
       );
       const syncing = mainModule.synctex();
       try {

@@ -140,10 +140,7 @@ describe("LaTeX PDF build provider", () => {
     t.mock.method(
       backend,
       "getObserved",
-      (
-        (value) => () =>
-          value
-      )([{ providerId: "latex-tools", filePath: source }]),
+      globalThis.mockResult.value([{ providerId: "latex-tools", filePath: source }]),
     );
     const root = t.mock.method(main, "getRootFilePath", () => {
       throw new Error("Unexpected root discovery");
@@ -163,12 +160,7 @@ describe("LaTeX PDF build provider", () => {
     assert.equal(provider.isBuilding(pdf), true);
     jobs.shift();
     assert.equal(provider.isBuilding(pdf), false);
-    latest.mock.mockImplementation(
-      (
-        (value) => () =>
-          value
-      )({ state: "preparing" }),
-    );
+    latest.mock.mockImplementation(globalThis.mockResult.value({ state: "preparing" }));
     assert.equal(provider.canBuild(source), false);
     assert.equal(provider.canToggleCompileOnSave(source), true);
     assert.equal(provider.isCompileOnSaveEnabled(source), true);
@@ -274,14 +266,7 @@ describe("LaTeX PDF build provider", () => {
     const aliasPdf = path.join(alias, "document.pdf");
     const outputStem = path.join(output, "document");
     const active = { artifacts: [{ path: outputPdf, kind: "pdf" }] };
-    const jobs = t.mock.method(
-      backend,
-      "getJobs",
-      (
-        (value) => () =>
-          value
-      )([active]),
-    );
+    const jobs = t.mock.method(backend, "getJobs", globalThis.mockResult.value([active]));
     const changed = t.mock.fn();
     leases.push(provider.onDidChangeBuilds(changed));
     const realpath = t.mock.method(promises, "realpath");
@@ -298,12 +283,7 @@ describe("LaTeX PDF build provider", () => {
     assert.equal(provider.isBuilding(outputPdf), true);
     assert.equal(provider.isBuilding(aliasPdf), true);
     assert.equal(realpath.mock.callCount(), 0);
-    jobs.mock.mockImplementation(
-      (
-        (value) => () =>
-          value
-      )([]),
-    );
+    jobs.mock.mockImplementation(globalThis.mockResult.value([]));
     assert.equal(provider.isBuilding(aliasPdf), false);
   });
 

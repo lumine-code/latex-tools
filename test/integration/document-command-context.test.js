@@ -158,12 +158,7 @@ describe("LaTeX document command context", () => {
       job.state = "cancelled";
       if (outcome === "unverified stop") job.terminationError = new Error("Unverified stop");
       if (outcome === "replacement build")
-        getJob.mock.mockImplementation(
-          (
-            (value) => () =>
-              value
-          )({ state: "preparing" }),
-        );
+        getJob.mock.mockImplementation(globalThis.mockResult.value({ state: "preparing" }));
       finish();
       await cleaning;
       if (outcome === "confirmed stop")
@@ -175,14 +170,7 @@ describe("LaTeX document command context", () => {
     const event = pdfEvent();
     const pane = lumine.workspace.paneForItem(editor);
     event.context.documentPane = pane;
-    const open = t.mock.method(
-      lumine.workspace,
-      "open",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({}),
-    );
+    const open = t.mock.method(lumine.workspace, "open", globalThis.mockResult.resolve({}));
     await main.openDocumentPair(event);
     assert.deepEqual(globalThis.callArgs(open), [
       [

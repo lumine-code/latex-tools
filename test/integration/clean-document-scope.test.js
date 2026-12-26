@@ -137,9 +137,9 @@ describe("LaTeX document cleanup scope", () => {
     const unlink = t.mock.method(
       fs,
       "unlinkSync",
-      ((value) => () => {
-        throw typeof value === "string" ? new Error(value) : value;
-      })(Object.assign(new Error("Permission denied"), { code: "EACCES" })),
+      globalThis.mockResult.throw(
+        Object.assign(new Error("Permission denied"), { code: "EACCES" }),
+      ),
     );
     const warning = t.mock.method(lumine.notifications, "addWarning");
 

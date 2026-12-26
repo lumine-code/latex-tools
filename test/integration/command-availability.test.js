@@ -51,14 +51,7 @@ describe("latex-tools command availability", () => {
     assert.equal(expensive.mock.callCount(), 0);
     assert.equal(text.mock.callCount(), 0);
     assert.equal(main.observedFilesList, null);
-    t.mock.method(
-      main,
-      "getCompileOnSaveFiles",
-      (
-        (value) => () =>
-          value
-      )([source]),
-    );
+    t.mock.method(main, "getCompileOnSaveFiles", globalThis.mockResult.value([source]));
     assert.equal(can("clear-all-observed-files"), true);
     editor.getBuffer().setPath(path.join(process.cwd(), "unrelated.txt"));
     assert.equal(can("compile"), false);
@@ -131,14 +124,7 @@ describe("latex-tools command availability", () => {
       finish = resolve;
     });
     t.mock.method(editor, "save", () => saved);
-    t.mock.method(
-      main,
-      "commandDocument",
-      (
-        (value) => () =>
-          value
-      )({ filePath }),
-    );
+    t.mock.method(main, "commandDocument", globalThis.mockResult.value({ filePath }));
     t.mock.method(main, "getRootFilePath", () => filePath);
     main.checkBuildStatus.mock.mockImplementation(() => active.has(filePath));
     const build = t.mock.method(main, "runCompilation", () => active.add(filePath));

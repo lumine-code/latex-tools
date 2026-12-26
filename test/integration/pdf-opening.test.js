@@ -27,14 +27,7 @@ describe("latex-tools PDF opening notifications", () => {
     sourcePath = path.resolve("document.tex");
     pdfPath = path.resolve("document.pdf");
     notification = { dismiss: t.mock.fn() };
-    t.mock.method(
-      lumine.notifications,
-      "addInfo",
-      (
-        (value) => () =>
-          value
-      )(notification),
-    );
+    t.mock.method(lumine.notifications, "addInfo", globalThis.mockResult.value(notification));
     t.mock.method(lumine.notifications, "addWarning", () => {});
     t.mock.method(lumine.notifications, "addError", () => {});
     t.mock.method(mainModule, "_openPdfDirect", () => {});
@@ -175,14 +168,7 @@ describe("latex-tools PDF opening notifications", () => {
   it("opens internal and external PDFs silently and keeps open errors", async (t) => {
     mainModule._openPdfDirect.mock.restore();
     mainModule._openPdfExternalDirect.mock.restore();
-    const open = t.mock.method(
-      lumine.workspace,
-      "open",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({}),
-    );
+    const open = t.mock.method(lumine.workspace, "open", globalThis.mockResult.resolve({}));
     mainModule.openExternalService = {
       openExternal: t.mock.fn(async () => {}),
     };

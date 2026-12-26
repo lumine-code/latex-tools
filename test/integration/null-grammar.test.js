@@ -26,10 +26,7 @@ describe("latex-tools automatic builds without a grammar", () => {
     t.mock.method(
       lumine.fileWatchClient,
       "watchFile",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         ready: Promise.resolve(),
         closed: Promise.resolve(),
         onDidChange: (callback) => emitter.on("change", callback),
@@ -129,10 +126,7 @@ describe("latex-tools automatic builds without a grammar", () => {
     const discover = t.mock.method(
       main,
       "getRootFilePath",
-      (
-        (value) => () =>
-          value
-      )(editor.getPath()),
+      globalThis.mockResult.value(editor.getPath()),
     );
     require("../../lib/document-analysis").rootForDocument(main, editor.getPath());
     main.getBuildState(editor.getPath());
@@ -150,10 +144,7 @@ describe("latex-tools automatic builds without a grammar", () => {
       const viewGrammar = t.mock.method(
         copy,
         "getGrammar",
-        (
-          (value) => () =>
-            value
-        )(lumine.grammars.nullGrammar),
+        globalThis.mockResult.value(lumine.grammars.nullGrammar),
       );
       const scan = t.mock.method(lumine.workspace, "getTextEditors");
       assert.equal(allowsAutomaticBuild(filePath), false);

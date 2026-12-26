@@ -114,14 +114,7 @@ describe("LaTeX compilation through the shared Tasks service", () => {
       service.getActions(job).map(({ id, label }) => ({ id, label })),
       [{ id: "open-pdf", label: "Open PDF" }],
     );
-    const open = t.mock.method(
-      lumine.workspace,
-      "open",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({}),
-    );
+    const open = t.mock.method(lumine.workspace, "open", globalThis.mockResult.resolve({}));
 
     assert.equal(await service.runAction(job, "open-pdf"), true);
 
@@ -606,30 +599,13 @@ describe("LaTeX compilation through the shared Tasks service", () => {
         }),
       };
       t.mock.method(service, "getJob", () => job);
-      t.mock.method(
-        main,
-        "commandEditor",
-        (
-          (value) => () =>
-            value
-        )({ getPath: () => source }),
-      );
+      t.mock.method(main, "commandEditor", globalThis.mockResult.value({ getPath: () => source }));
       t.mock.method(
         main,
         "commandDocument",
-        (
-          (value) => () =>
-            value
-        )({ filePath: source, pdf: kind === "pdf" }),
+        globalThis.mockResult.value({ filePath: source, pdf: kind === "pdf" }),
       );
-      t.mock.method(
-        main,
-        "getRootFilePath",
-        (
-          (value) => () =>
-            value
-        )(source),
-      );
+      t.mock.method(main, "getRootFilePath", globalThis.mockResult.value(source));
       const clean = t.mock.method(main, "cleanFile", () => {});
       const cleaning = main.killAndClean();
       assert.ok(job.stop.mock.callCount() > 0);
