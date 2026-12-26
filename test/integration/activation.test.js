@@ -1,4 +1,6 @@
-const manifest = require("../package.json");
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const manifest = require("../../package.json");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -6,12 +8,12 @@ const path = require("node:path");
 describe("latex-tools bootstrap", () => {
   it("uses passive service exchange and JavaScript registration", () => {
     for (const descriptor of Object.values(manifest.providedServices || {})) {
-      expect(descriptor.activation).toBeUndefined();
+      assert.equal(descriptor.activation, undefined);
     }
   });
 
   it("keeps file utilities cold until a TeX operation and resolves its first magic root", async () => {
-    const packagePath = path.join(__dirname, "..");
+    const packagePath = path.join(__dirname, "../..");
     const utilitiesLoaded = () =>
       Object.values(require.cache).some(
         (entry) =>
@@ -35,22 +37,23 @@ describe("latex-tools bootstrap", () => {
       await lumine.packages.startPackage(packagePath);
       await lumine.packages.unloadPackage("latex-tools");
       const main = (await lumine.packages.startPackage(packagePath)).mainModule;
-      expect(typeof main.provideSynctex().syncToSource).toBe("function");
-      expect(operationsLoaded()).toBe(false);
-      expect(
+      assert.equal(typeof main.provideSynctex().syncToSource, "function");
+      assert.equal(operationsLoaded(), false);
+      assert.equal(
         lumine.commands.canDispatch(lumine.workspace.getElement(), "latex-tools:global-rc"),
-      ).toBe(true);
-      expect(main.getRootFilePath(path.join(directory, "notes.txt"))).toBeNull();
-      expect(utilitiesLoaded()).toBe(false);
-      expect(operationsLoaded()).toBe(false);
+        true,
+      );
+      assert.equal(main.getRootFilePath(path.join(directory, "notes.txt")), null);
+      assert.equal(utilitiesLoaded(), false);
+      assert.equal(operationsLoaded(), false);
 
       const root = path.join(directory, "main.tex");
       const child = path.join(directory, "child.tex");
       fs.writeFileSync(root, "\\documentclass{article}");
       fs.writeFileSync(child, "% !TEX root = main.tex\nText.");
-      expect(main.getRootFilePath(child)).toBe(root);
-      expect(utilitiesLoaded()).toBe(true);
-      expect(operationsLoaded()).toBe(true);
+      assert.equal(main.getRootFilePath(child), root);
+      assert.equal(utilitiesLoaded(), true);
+      assert.equal(operationsLoaded(), true);
     } finally {
       if (lumine.packages.isPackageLoaded("latex-tools")) {
         await lumine.packages.unloadPackage("latex-tools");

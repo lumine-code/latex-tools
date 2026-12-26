@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -7,9 +9,8 @@ const { CompositeDisposable, Disposable } = require("lumine");
 describe("latex-tools observed file opening gestures", () => {
   let list, host, model, external, scratch, selectedPath, rootPath, items, leases;
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+  beforeEach(async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
     scratch = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), "latex-tools-observed-gestures-")),
     );
@@ -30,11 +31,11 @@ describe("latex-tools observed file opening gestures", () => {
       rootDisplayPath: path.basename(rootPath),
       outputDisplayPath: "output.pdf",
     }));
-    spyOn(list, "buildItems").and.callFake(() => items);
+    t.mock.method(list, "buildItems", () => items);
     external = (await lumine.packages.activatePackage("open-external")).mainModule;
-    spyOn(lumine.shell, "openPath").and.resolveTo("");
-    spyOn(lumine.shell, "showItemInFolder").and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
+    t.mock.method(lumine.shell, "openPath", async () => "");
+    t.mock.method(lumine.shell, "showItemInFolder", async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
     leases = new CompositeDisposable();
     host = list.selectListHost;
     model = list.selectList;
@@ -81,14 +82,14 @@ describe("latex-tools observed file opening gestures", () => {
     items = items.filter((item) => item.filePath !== selected.filePath);
     await list.update();
 
-    expect(model.getFilteredItems()).toEqual([first, next]);
-    expect(model.getSelectedItem()).toBe(next);
+    assert.deepEqual(model.getFilteredItems(), [first, next]);
+    assert.equal(model.getSelectedItem(), next);
   });
 
   it("keeps the selection empty when the active filter has no results", async () => {
     await model.setQuery("no-such-observed-file-987654321");
-    await expectAsync(list.update()).toBeResolved();
-    expect(model.getSelectedItem()).toBeNull();
+    await assert.doesNotReject(list.update());
+    assert.equal(model.getSelectedItem(), null);
   });
 
   it("preserves a newer query while an observed source update settles", async () => {
@@ -96,13 +97,20 @@ describe("latex-tools observed file opening gestures", () => {
     const updating = list.update();
     await model.clearQuery();
     await updating;
-    expect(model.getQuery()).toBe("");
-    expect(model.getSelectedItem()).toBe(items[0]);
+    assert.equal(model.getQuery(), "");
+    assert.equal(model.getSelectedItem(), items[0]);
   });
 
-  it("owns failures from a refresh started by a file observer", async () => {
+  it("owns failures from a refresh started by a file observer", async (t) => {
     await model.setQuery("first");
-    spyOn(model, "matchInWorker").and.rejectWith(new Error("worker unavailable"));
+    t.mock.method(
+      model,
+      "matchInWorker",
+      (
+        (error) => () =>
+          Promise.reject(error)
+      )(new Error("worker unavailable")),
+    );
     const unhandled = [];
     const onRejection = (event) => unhandled.push(event.reason?.message);
     window.addEventListener("unhandledrejection", onRejection);
@@ -110,8 +118,11 @@ describe("latex-tools observed file opening gestures", () => {
       void list.update();
       await conditionPromise(() => model.getStatus()?.message === "worker unavailable");
       await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(unhandled).toEqual([]);
-      await expectAsync(list.update()).toBeRejectedWithError("worker unavailable");
+      assert.deepEqual(unhandled, []);
+      await assert.rejects(
+        list.update(),
+        (error) => error instanceof Error && error.message === "worker unavailable",
+      );
     } finally {
       window.removeEventListener("unhandledrejection", onRejection);
     }
@@ -138,8 +149,8 @@ describe("latex-tools observed file opening gestures", () => {
     return result;
   }
 
-  function provideLauncher() {
-    const open = jasmine.createSpy("launcher.open").and.resolveTo();
+  function provideLauncher(t) {
+    const open = t.mock.fn(async () => {});
     const lease = lumine.packages.serviceHub.provide("launcher", "1.0.0", {
       open,
       create: async () => {},
@@ -151,26 +162,26 @@ describe("latex-tools observed file opening gestures", () => {
   it("pushes Launcher for the clicked source file instead of its compile root", async () => {
     const chooser = (await lumine.packages.activatePackage("launcher")).mainModule;
     const result = await click({ altKey: true });
-    expect(result.status).toBe("success");
-    expect(result.command).toBe("latex-tools:open");
+    assert.equal(result.status, "success");
+    assert.equal(result.command, "latex-tools:open");
     const child = chooser.pickers.get(host.window);
-    expect(child.context.path).toBe(selectedPath);
-    expect(child.context.path).not.toBe(rootPath);
-    expect(child.context.window).toBe(host.window);
-    expect(child.context.pane).toBe(host.window.getEditorContainer().getActivePane());
-    expect(
-      child.host
-        .getModel()
-        .getItems()
-        .map(({ id }) => id),
-    ).toEqual(jasmine.arrayContaining(["open-external", "open-external:show"]));
-    expect(child.host.isVisible()).toBe(true);
-    expect(host.isVisible()).toBe(false);
-    expect(lumine.workspace.getModalTrail()).toEqual(["Observed Files", "Open"]);
-    expect(lumine.workspace.popModal()).toBe(true);
+    assert.equal(child.context.path, selectedPath);
+    assert.notEqual(child.context.path, rootPath);
+    assert.equal(child.context.window, host.window);
+    assert.equal(child.context.pane, host.window.getEditorContainer().getActivePane());
+    const ids = child.host
+      .getModel()
+      .getItems()
+      .map(({ id }) => id);
+    assert.ok(ids.includes("open-external"));
+    assert.ok(ids.includes("open-external:show"));
+    assert.equal(child.host.isVisible(), true);
+    assert.equal(host.isVisible(), false);
+    assert.deepEqual(lumine.workspace.getModalTrail(), ["Observed Files", "Open"]);
+    assert.equal(lumine.workspace.popModal(), true);
     await child.host.destroy();
-    expect(host.isVisible()).toBe(true);
-    expect(model.getSelectedItem().filePath).toBe(selectedPath);
+    assert.equal(host.isVisible(), true);
+    assert.equal(model.getSelectedItem().filePath, selectedPath);
   });
 
   it("opens the selected observed file through Alt-Enter", async () => {
@@ -187,161 +198,193 @@ describe("latex-tools observed file opening gestures", () => {
     Object.defineProperty(event, "target", { value: model.getQueryEditor().getElement() });
     lumine.keymaps.handleKeyboardEvent(event);
     const result = await finished;
-    expect(result.command).toBe("latex-tools:open");
-    expect(chooser.pickers.get(host.window).context.path).toBe(selectedPath);
+    assert.equal(result.command, "latex-tools:open");
+    assert.equal(chooser.pickers.get(host.window).context.path, selectedPath);
   });
 
   it("keeps the list and reports an error when Launcher is unavailable", async () => {
-    expect(lumine.packages.isPackageActive("launcher")).toBe(false);
+    assert.equal(lumine.packages.isPackageActive("launcher"), false);
 
     const result = await click({ altKey: true });
 
-    expect(result.status).toBe("error");
-    expect(model.getStatus()).toEqual({
+    assert.equal(result.status, "error");
+    assert.deepEqual(model.getStatus(), {
       type: "error",
       message: "The Launcher package is not available.",
     });
-    expect(host.isVisible()).toBe(true);
-    expect(model.getSelectedItem().filePath).toBe(selectedPath);
-    expect(lumine.packages.isPackageActive("launcher")).toBe(false);
+    assert.equal(host.isVisible(), true);
+    assert.equal(model.getSelectedItem().filePath, selectedPath);
+    assert.equal(lumine.packages.isPackageActive("launcher"), false);
   });
 
-  it("uses the newest live Launcher service after either provider withdraws", async () => {
-    const older = provideLauncher();
-    const newer = provideLauncher();
+  it("uses the newest live Launcher service after either provider withdraws", async (t) => {
+    const older = provideLauncher(t);
+    const newer = provideLauncher(t);
     const options = { path: selectedPath, pane: host.window.getEditorContainer().getActivePane() };
 
-    expect((await click({ altKey: true })).status).toBe("success");
-    expect(newer.open).toHaveBeenCalledOnceWith(options);
-    expect(older.open).not.toHaveBeenCalled();
+    assert.equal((await click({ altKey: true })).status, "success");
+    assert.deepEqual(
+      newer.open.mock.calls.map((call) => call.arguments),
+      [[options]],
+    );
+    assert.equal(older.open.mock.callCount(), 0);
 
     newer.lease.dispose();
-    expect((await click({ altKey: true })).status).toBe("success");
-    expect(older.open).toHaveBeenCalledOnceWith(options);
+    assert.equal((await click({ altKey: true })).status, "success");
+    assert.deepEqual(
+      older.open.mock.calls.map((call) => call.arguments),
+      [[options]],
+    );
 
-    const replacement = provideLauncher();
+    const replacement = provideLauncher(t);
     older.lease.dispose();
-    expect((await click({ altKey: true })).status).toBe("success");
-    expect(replacement.open).toHaveBeenCalledOnceWith(options);
-    expect(older.open).toHaveBeenCalledTimes(1);
-    expect(newer.open).toHaveBeenCalledTimes(1);
+    assert.equal((await click({ altKey: true })).status, "success");
+    assert.deepEqual(
+      replacement.open.mock.calls.map((call) => call.arguments),
+      [[options]],
+    );
+    assert.equal(older.open.mock.callCount(), 1);
+    assert.equal(newer.open.mock.callCount(), 1);
   });
 
-  it("uses the list window's pane when another window has the active document pane", async () => {
-    const { open } = provideLauncher();
+  it("uses the list window's pane when another window has the active document pane", async (t) => {
+    const { open } = provideLauncher(t);
     const pane = host.window.getEditorContainer().getActivePane();
     const otherWindow = await lumine.workspace.openEditorWindow({ show: false });
     try {
       const otherPane = otherWindow.getEditorContainer().getActivePane();
       otherPane.activate();
-      expect(lumine.workspace.getCenter().getActivePane()).toBe(otherPane);
+      assert.equal(lumine.workspace.getCenter().getActivePane(), otherPane);
 
-      expect((await click({ altKey: true })).status).toBe("success");
-      expect(open).toHaveBeenCalledOnceWith({ path: selectedPath, pane });
+      assert.equal((await click({ altKey: true })).status, "success");
+      assert.deepEqual(
+        open.mock.calls.map((call) => call.arguments),
+        [[{ path: selectedPath, pane }]],
+      );
     } finally {
       await lumine.workspace.closeEditorWindow(otherWindow);
     }
   });
 
-  it("does not call opening services for already cancelled actions", () => {
-    const { open } = provideLauncher();
-    const externalOpen = spyOn(external, "openExternal");
-    const show = spyOn(external, "showInFolder");
+  it("does not call opening services for already cancelled actions", (t) => {
+    const { open } = provideLauncher(t);
+    const externalOpen = t.mock.method(external, "openExternal", () => {});
+    const show = t.mock.method(external, "showInFolder", () => {});
     const signal = AbortSignal.abort();
 
     for (const mode of ["choose-opener", "open-external", "show-in-folder"]) {
-      expect(() => list.performPathAction({ item: items[1], signal }, mode)).toThrowMatching(
+      assert.throws(
+        () => list.performPathAction({ item: items[1], signal }, mode),
         (error) => error === signal.reason,
       );
     }
-    expect(open).not.toHaveBeenCalled();
-    expect(externalOpen).not.toHaveBeenCalled();
-    expect(show).not.toHaveBeenCalled();
+    assert.equal(open.mock.callCount(), 0);
+    assert.equal(externalOpen.mock.callCount(), 0);
+    assert.equal(show.mock.callCount(), 0);
   });
 
   for (const pending of [false, true])
-    it("keeps ordinary clicks on the default opener with previews " + pending, async () => {
+    it("keeps ordinary clicks on the default opener with previews " + pending, async (t) => {
       lumine.config.set("core.allowPendingPaneItems", pending);
-      const open = spyOn(lumine.workspace, "open").and.callThrough();
+      const open = t.mock.method(lumine.workspace, "open");
       const result = await click();
-      expect(result.command).toBe("latex-tools:open-selected-file");
-      expect(open.calls.mostRecent().args[0]).toBe(selectedPath);
-      expect(open.calls.mostRecent().args[1].pending).toBe(pending);
-      const editor = await open.calls.mostRecent().returnValue;
-      expect(editor.getText()).toBe("observed source\n");
-      expect(lumine.workspace.paneForItem(editor).getPendingItem() === editor).toBe(pending);
+      assert.equal(result.command, "latex-tools:open-selected-file");
+      assert.equal(open.mock.calls.at(-1).arguments[0], selectedPath);
+      assert.equal(open.mock.calls.at(-1).arguments[1].pending, pending);
+      const editor = await open.mock.calls.at(-1).result;
+      assert.equal(editor.getText(), "observed source\n");
+      assert.equal(lumine.workspace.paneForItem(editor).getPendingItem() === editor, pending);
     });
 
   for (const [modifiers, method, shellMethod, command] of [
     [{ ctrlKey: true, altKey: true }, "openExternal", "openPath", "open-external"],
     [{ altKey: true, shiftKey: true }, "showInFolder", "showItemInFolder", "show-in-folder"],
   ])
-    it("runs " + command + " exactly once for the clicked source file", async () => {
-      const workspaceOpen = spyOn(lumine.workspace, "open");
-      const decline = jasmine.createSpy("external handler").and.resolveTo(undefined);
+    it("runs " + command + " exactly once for the clicked source file", async (t) => {
+      const workspaceOpen = t.mock.method(lumine.workspace, "open", () => {});
+      const decline = t.mock.fn(async () => {});
       leases.add(external.registerHandler({ priority: 100, [method]: decline }));
       const result = await click(modifiers);
-      expect(result.status).toBe("success");
-      expect(result.command).toBe("latex-tools:" + command);
-      expect(decline).toHaveBeenCalledOnceWith(selectedPath);
-      expect(lumine.shell[shellMethod]).toHaveBeenCalledOnceWith(selectedPath);
-      expect(workspaceOpen).not.toHaveBeenCalled();
-      expect(lumine.workspace.getPaneItems()).toEqual([]);
-      expect(lumine.application.openWindow).not.toHaveBeenCalled();
+      assert.equal(result.status, "success");
+      assert.equal(result.command, "latex-tools:" + command);
+      assert.deepEqual(
+        decline.mock.calls.map((call) => call.arguments),
+        [[selectedPath]],
+      );
+      assert.deepEqual(
+        lumine.shell[shellMethod].mock.calls.map((call) => call.arguments),
+        [[selectedPath]],
+      );
+      assert.equal(workspaceOpen.mock.callCount(), 0);
+      assert.deepEqual(lumine.workspace.getPaneItems(), []);
+      assert.equal(lumine.application.openWindow.mock.callCount(), 0);
     });
 
-  it("routes actions to the newest available service and reports the last withdrawal", async () => {
+  it("routes actions to the newest available service and reports the last withdrawal", async (t) => {
     await lumine.packages.deactivatePackage("open-external");
-    const workspaceOpen = spyOn(lumine.workspace, "open");
-    const offer = (name) => {
+    const workspaceOpen = t.mock.method(lumine.workspace, "open", () => {});
+    const offer = () => {
       const api = {
-        openExternal: jasmine.createSpy(`${name} open`).and.resolveTo(""),
-        showInFolder: jasmine.createSpy(`${name} reveal`).and.resolveTo(""),
+        openExternal: t.mock.fn(async () => ""),
+        showInFolder: t.mock.fn(async () => ""),
         registerHandler: () => new Disposable(),
       };
       const lease = lumine.packages.serviceHub.provide("open-external", "1.0.0", api);
       leases.add(lease);
       return { api, lease };
     };
-    const older = offer("older");
-    const newer = offer("newer");
+    const older = offer();
+    const newer = offer();
 
-    expect((await click({ ctrlKey: true, altKey: true })).status).toBe("success");
-    expect(newer.api.openExternal).toHaveBeenCalledOnceWith(selectedPath);
-    expect(older.api.openExternal).not.toHaveBeenCalled();
+    assert.equal((await click({ ctrlKey: true, altKey: true })).status, "success");
+    assert.deepEqual(
+      newer.api.openExternal.mock.calls.map((call) => call.arguments),
+      [[selectedPath]],
+    );
+    assert.equal(older.api.openExternal.mock.callCount(), 0);
 
     newer.lease.dispose();
     await host.show();
-    expect((await click({ altKey: true, shiftKey: true })).status).toBe("success");
-    expect(older.api.showInFolder).toHaveBeenCalledOnceWith(selectedPath);
-    expect(newer.api.showInFolder).not.toHaveBeenCalled();
+    assert.equal((await click({ altKey: true, shiftKey: true })).status, "success");
+    assert.deepEqual(
+      older.api.showInFolder.mock.calls.map((call) => call.arguments),
+      [[selectedPath]],
+    );
+    assert.equal(newer.api.showInFolder.mock.callCount(), 0);
 
     older.lease.dispose();
     await host.show();
     const result = await click({ altKey: true, shiftKey: true });
-    expect(result.status).toBe("error");
-    expect(model.getStatus()).toEqual({
+    assert.equal(result.status, "error");
+    assert.deepEqual(model.getStatus(), {
       type: "error",
       message: "The Open External service is not available.",
     });
-    expect(host.isVisible()).toBe(true);
-    expect(model.getSelectedItem().filePath).toBe(selectedPath);
-    expect(older.api.showInFolder).toHaveBeenCalledTimes(1);
-    expect(workspaceOpen).not.toHaveBeenCalled();
-    expect(lumine.shell.openPath).not.toHaveBeenCalled();
-    expect(lumine.shell.showItemInFolder).not.toHaveBeenCalled();
+    assert.equal(host.isVisible(), true);
+    assert.equal(model.getSelectedItem().filePath, selectedPath);
+    assert.equal(older.api.showInFolder.mock.callCount(), 1);
+    assert.equal(workspaceOpen.mock.callCount(), 0);
+    assert.equal(lumine.shell.openPath.mock.callCount(), 0);
+    assert.equal(lumine.shell.showItemInFolder.mock.callCount(), 0);
   });
 
-  it("retains native error state and the picker when a system action fails", async () => {
-    spyOn(external, "showInFolder").and.rejectWith(new Error("Reveal failed"));
+  it("retains native error state and the picker when a system action fails", async (t) => {
+    t.mock.method(
+      external,
+      "showInFolder",
+      (
+        (error) => () =>
+          Promise.reject(error)
+      )(new Error("Reveal failed")),
+    );
     const result = await click({ altKey: true, shiftKey: true });
-    expect(result.status).toBe("error");
-    expect(model.getStatus()).toEqual({ type: "error", message: "Reveal failed" });
-    expect(host.isVisible()).toBe(true);
+    assert.equal(result.status, "error");
+    assert.deepEqual(model.getStatus(), { type: "error", message: "Reveal failed" });
+    assert.equal(host.isVisible(), true);
   });
 
-  it("removes row modifier handlers when filtering retires the row", async () => {
-    const { open } = provideLauncher();
+  it("removes row modifier handlers when filtering retires the row", async (t) => {
+    const { open } = provideLauncher(t);
     const retired = rowFor(selectedPath);
     await model.setQuery("first");
     const event = new MouseEvent("click", {
@@ -352,8 +395,8 @@ describe("latex-tools observed file opening gestures", () => {
     });
     retired.querySelector(".primary-line").dispatchEvent(event);
     await flushMicrotasks();
-    expect(event.defaultPrevented).toBe(false);
-    expect(open).not.toHaveBeenCalled();
+    assert.equal(event.defaultPrevented, false);
+    assert.equal(open.mock.callCount(), 0);
   });
 
   it("binds the standard local Enter variants and advertises no F12 aliases", () => {
@@ -363,26 +406,28 @@ describe("latex-tools observed file opening gestures", () => {
       ["ctrl-alt-enter", "open-external"],
       ["alt-shift-enter", "show-in-folder"],
     ])
-      expect(lumine.keymaps.findKeyBindings({ target: input, keystrokes: key })[0]?.command).toBe(
+      assert.equal(
+        lumine.keymaps.findKeyBindings({ target: input, keystrokes: key })[0]?.command,
         "latex-tools:" + command,
       );
     const actions = model.getAvailableActions();
     for (const command of ["open-external", "show-in-folder"]) {
-      expect(
+      assert.equal(
         actions
           .find((action) => action.command === "latex-tools:" + command)
           .keystrokes.some((key) => key.includes("f12")),
-      ).toBe(false);
+        false,
+      );
     }
   });
 
   for (const ctrlKey of [false, true])
     it(
       "uses " + (ctrlKey ? "Ctrl-Shift-click" : "Shift-click") + " only to select the clicked row",
-      async () => {
-        const open = spyOn(lumine.workspace, "open").and.callThrough();
-        const launcher = provideLauncher();
-        const actions = jasmine.createSpy("finished action");
+      async (t) => {
+        const open = t.mock.method(lumine.workspace, "open");
+        const launcher = provideLauncher(t);
+        const actions = t.mock.fn();
         const lease = model.onDidFinishAction(actions);
         const event = new MouseEvent("click", {
           bubbles: true,
@@ -394,31 +439,33 @@ describe("latex-tools observed file opening gestures", () => {
         rowFor(selectedPath).querySelector(".primary-line").dispatchEvent(event);
         await flushMicrotasks();
         lease.dispose();
-        expect(model.getSelectedItem().filePath).toBe(selectedPath);
-        expect(event.defaultPrevented).toBe(true);
-        expect(actions).not.toHaveBeenCalled();
-        expect(host.isVisible()).toBe(true);
-        expect(lumine.application.openWindow).not.toHaveBeenCalled();
-        expect(launcher.open).not.toHaveBeenCalled();
-        expect(open).not.toHaveBeenCalled();
-        expect(lumine.shell.openPath).not.toHaveBeenCalled();
-        expect(lumine.shell.showItemInFolder).not.toHaveBeenCalled();
+        assert.equal(model.getSelectedItem().filePath, selectedPath);
+        assert.equal(event.defaultPrevented, true);
+        assert.equal(actions.mock.callCount(), 0);
+        assert.equal(host.isVisible(), true);
+        assert.equal(lumine.application.openWindow.mock.callCount(), 0);
+        assert.equal(launcher.open.mock.callCount(), 0);
+        assert.equal(open.mock.callCount(), 0);
+        assert.equal(lumine.shell.openPath.mock.callCount(), 0);
+        assert.equal(lumine.shell.showItemInFolder.mock.callCount(), 0);
       },
     );
 
   it("exposes no Open Pending command or obsolete Enter alias", () => {
     const input = model.getQueryEditor().getElement();
-    expect(
+    assert.equal(
       lumine.commands
         .findCommands({ target: input })
         .some(({ name }) => name === "latex-tools:open-pending"),
-    ).toBe(false);
+      false,
+    );
     for (const keystrokes of ["shift-enter", "ctrl-shift-enter"]) {
-      expect(
+      assert.equal(
         lumine.keymaps
           .findKeyBindings({ target: input, keystrokes })
           .some((binding) => binding.command.startsWith("latex-tools:")),
-      ).toBe(false);
+        false,
+      );
     }
   });
 });

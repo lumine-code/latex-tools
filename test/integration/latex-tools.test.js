@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -16,7 +19,7 @@ describe("latex-tools", () => {
     await language.resourceLoadPromise;
     tempDirs = [];
     workspaceElement = lumine.views.getView(lumine.workspace);
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     await lumine.packages.activatePackage("tasks");
     const pack = await lumine.packages.activatePackage("latex-tools");
     mainModule = pack.mainModule;
@@ -40,7 +43,7 @@ describe("latex-tools", () => {
         "latex-tools:observed-files",
         "latex-tools:clear-all-observed-files",
       ]) {
-        expect(commands).toContain(name);
+        assert.ok(commands.includes(name));
       }
     });
 
@@ -63,18 +66,18 @@ describe("latex-tools", () => {
         "latex-tools:toggle-compile-on-save",
         "latex-tools:synctex",
       ]) {
-        expect(commands).toContain(name);
+        assert.ok(commands.includes(name));
       }
     });
   });
 
   describe("provided synchronization service", () => {
     it("exposes only SyncTeX while the shared build service owns compilation", () => {
-      expect(Object.keys(mainModule.provideSynctex()).sort()).toEqual([
+      assert.deepEqual(Object.keys(mainModule.provideSynctex()).sort(), [
         "syncToPdf",
         "syncToSource",
       ]);
-      expect(mainModule.buildService).toBeTruthy();
+      assert.ok(mainModule.buildService);
     });
   });
 
@@ -85,7 +88,7 @@ describe("latex-tools", () => {
       const childFile = path.join(dir, "child.tex");
       fs.writeFileSync(rootFile, "\\documentclass{article}\\begin{document}\\end{document}");
       fs.writeFileSync(childFile, "% !TEX root = root.tex\nSome content\n");
-      expect(mainModule.resolveTexRoot(childFile)).toBe(rootFile);
+      assert.equal(mainModule.resolveTexRoot(childFile), rootFile);
     });
 
     it("follows a chain of root directives for compile-on-save and disables it from the chapter", () => {
@@ -95,11 +98,11 @@ describe("latex-tools", () => {
       fs.writeFileSync(root, "\\documentclass{article}\n");
       fs.writeFileSync(path.join(directory, "section.tex"), "% !TEX root = root.tex\n");
       fs.writeFileSync(chapter, "% !TEX root = section.tex\n");
-      expect(mainModule.getRootFilePath(chapter)).toBe(root);
-      expect(mainModule.setCompileOnSaveForFile(chapter, true)).toBeTrue();
-      expect(mainModule.getCompileOnSaveFiles()).toEqual([root]);
-      expect(mainModule.setCompileOnSaveForFile(chapter, false)).toBeTrue();
-      expect(mainModule.getCompileOnSaveFiles()).toEqual([]);
+      assert.equal(mainModule.getRootFilePath(chapter), root);
+      assert.equal(mainModule.setCompileOnSaveForFile(chapter, true), true);
+      assert.deepEqual(mainModule.getCompileOnSaveFiles(), [root]);
+      assert.equal(mainModule.setCompileOnSaveForFile(chapter, false), true);
+      assert.deepEqual(mainModule.getCompileOnSaveFiles(), []);
     });
 
     it("resolves the root by scanning for including documents", () => {
@@ -111,36 +114,40 @@ describe("latex-tools", () => {
         "\\documentclass{article}\\begin{document}\\input{chapter}\\end{document}",
       );
       fs.writeFileSync(childFile, "Chapter content\n");
-      expect(mainModule.resolveTexRoot(childFile)).toBe(rootFile);
+      assert.equal(mainModule.resolveTexRoot(childFile), rootFile);
     });
 
     it("falls back to the file itself for standalone documents", () => {
       const dir = makeTempDir();
       const file = path.join(dir, "solo.tex");
       fs.writeFileSync(file, "\\documentclass{article}\\begin{document}\\end{document}");
-      expect(mainModule.resolveTexRoot(file)).toBe(file);
-      expect(mainModule.getPdfPathForFile(file)).toBe(file.replace(/\.tex$/, ".pdf"));
+      assert.equal(mainModule.resolveTexRoot(file), file);
+      assert.equal(mainModule.getPdfPathForFile(file), file.replace(/\.tex$/, ".pdf"));
     });
   });
 
   describe("PDF document compilation", () => {
-    it("compiles an existing source without an open editor", async () => {
+    it("compiles an existing source without an open editor", async (t) => {
       const directory = makeTempDir();
       const sourceFile = path.join(directory, "document.tex");
       fs.writeFileSync(sourceFile, "content");
       const event = {
         context: { documentItem: { filePath: sourceFile.replace(/\.tex$/, ".pdf") } },
       };
-      spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(null);
-      spyOn(mainModule, "checkBuildStatus").and.returnValue(false);
-      spyOn(mainModule, "runCompilation");
+      t.mock.method(lumine.workspace, "getActiveTextEditor", () => null);
+      t.mock.method(mainModule, "checkBuildStatus", () => false);
+      t.mock.method(mainModule, "runCompilation", () => {});
 
       await mainModule.compile(event);
 
-      expect(mainModule.runCompilation).toHaveBeenCalledWith(sourceFile);
+      assert.ok(
+        mainModule.runCompilation.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [sourceFile]),
+        ),
+      );
     });
 
-    it("recreates a removed child before resolving and saving its root", async () => {
+    it("recreates a removed child before resolving and saving its root", async (t) => {
       const directory = makeTempDir();
       const childFile = path.join(directory, "child.tex");
       const rootFile = path.join(directory, "root.tex");
@@ -148,14 +155,14 @@ describe("latex-tools", () => {
       const event = {
         context: { documentItem: { filePath: childFile.replace(/\.tex$/, ".pdf") } },
       };
-      spyOn(lumine.workspace, "getActiveTextEditor").and.returnValue(null);
+      t.mock.method(lumine.workspace, "getActiveTextEditor", () => null);
 
       let finishRootSave;
       const childEditor = {
         isDestroyed: () => false,
         getPath: () => childFile,
         getFileState: () => "removed",
-        save: jasmine.createSpy("save-child").and.callFake(async () => {
+        save: t.mock.fn(async () => {
           fs.writeFileSync(childFile, "% !TEX root = root.tex\nchild");
         }),
       };
@@ -163,29 +170,33 @@ describe("latex-tools", () => {
         isDestroyed: () => false,
         getPath: () => rootFile,
         getFileState: () => "modified",
-        save: jasmine.createSpy("save-root").and.callFake(
+        save: t.mock.fn(
           () =>
             new Promise((resolve) => {
               finishRootSave = resolve;
             }),
         ),
       };
-      spyOn(lumine.workspace, "getTextEditorsForPath").and.callFake((file) =>
+      t.mock.method(lumine.workspace, "getTextEditorsForPath", (file) =>
         [childEditor, rootEditor].filter((editor) => editor.getPath() === file),
       );
-      spyOn(mainModule, "checkBuildStatus").and.returnValue(false);
-      spyOn(mainModule, "runCompilation");
+      t.mock.method(mainModule, "checkBuildStatus", () => false);
+      t.mock.method(mainModule, "runCompilation", () => {});
 
       const compiling = mainModule.compile(event);
       await Promise.resolve();
       await Promise.resolve();
-      expect(childEditor.save).toHaveBeenCalled();
-      expect(rootEditor.save).toHaveBeenCalled();
-      expect(mainModule.runCompilation).not.toHaveBeenCalled();
+      assert.ok(childEditor.save.mock.callCount() > 0);
+      assert.ok(rootEditor.save.mock.callCount() > 0);
+      assert.equal(mainModule.runCompilation.mock.callCount(), 0);
 
       finishRootSave();
       await compiling;
-      expect(mainModule.runCompilation).toHaveBeenCalledWith(rootFile);
+      assert.ok(
+        mainModule.runCompilation.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [rootFile]),
+        ),
+      );
     });
   });
 
@@ -198,22 +209,29 @@ describe("latex-tools", () => {
       sourceEditor?.destroy();
     });
 
-    async function prepareView({ whenReady = async () => {}, open = (item) => item } = {}) {
+    async function prepareView(t, { whenReady = async () => {}, open = (item) => item } = {}) {
       const sourceFile = path.join(makeTempDir(), "document.tex");
       const pdfFile = sourceFile.replace(/\.tex$/, ".pdf");
       fs.writeFileSync(sourceFile, "source");
       const workspace = lumine.workspace;
       sourceEditor = await workspace.open(sourceFile);
       const sourcePane = workspace.paneForItem(sourceEditor);
-      spyOn(workspace, "getFocusedWindow").and.returnValue(sourcePane.getContainer().getWindow());
+      t.mock.method(
+        workspace,
+        "getFocusedWindow",
+        (
+          (value) => () =>
+            value
+        )(sourcePane.getContainer().getWindow()),
+      );
       const sourceView = lumine.views.getView(sourceEditor);
-      const focusSource = spyOn(sourceView, "focus");
+      const focusSource = t.mock.method(sourceView, "focus", () => {});
       const viewer = {
         element: document.createElement("div"),
         getPath: () => pdfFile,
         getURI: () => pdfFile,
-        whenReady: jasmine.createSpy("whenReady").and.callFake(whenReady),
-        scrollToPosition: jasmine.createSpy("scrollToPosition"),
+        whenReady: t.mock.fn(whenReady),
+        scrollToPosition: t.mock.fn(),
       };
       opener = workspace.addPathOpener({
         id: "spec-synctex-viewer",
@@ -224,52 +242,68 @@ describe("latex-tools", () => {
       return { workspace, sourcePane, focusSource, viewer, pdfFile };
     }
 
-    it("displays the exact first page beside the source and keeps source focus", async () => {
-      const { workspace, sourcePane, focusSource, viewer, pdfFile } = await prepareView();
-      spyOn(mainModule, "syncToPdf").and.returnValue(
-        Promise.resolve({ pdfPath: pdfFile, page: 1, x: 12, y: 34 }),
+    it("displays the exact first page beside the source and keeps source focus", async (t) => {
+      const { workspace, sourcePane, focusSource, viewer, pdfFile } = await prepareView(t);
+      t.mock.method(
+        mainModule,
+        "syncToPdf",
+        (
+          (value) => () =>
+            value
+        )(Promise.resolve({ pdfPath: pdfFile, page: 1, x: 12, y: 34 })),
       );
 
       await mainModule.synctex();
 
-      expect(workspace.getActivePane()).toBe(sourcePane);
-      expect(workspace.paneForItem(viewer)).toBe(sourcePane.findRightmostSibling());
-      expect(viewer.whenReady).toHaveBeenCalled();
-      const [page, x, y, { signal }] = viewer.scrollToPosition.calls.mostRecent().args;
-      expect([page, x, y]).toEqual([1, 12, 34]);
-      expect(typeof signal.addEventListener).toBe("function");
-      expect(focusSource).toHaveBeenCalled();
+      assert.equal(workspace.getActivePane(), sourcePane);
+      assert.equal(workspace.paneForItem(viewer), sourcePane.findRightmostSibling());
+      assert.ok(viewer.whenReady.mock.callCount() > 0);
+      const [page, x, y, { signal }] = viewer.scrollToPosition.mock.calls.at(-1).arguments;
+      assert.deepEqual([page, x, y], [1, 12, 34]);
+      assert.equal(typeof signal.addEventListener, "function");
+      assert.ok(focusSource.mock.callCount() > 0);
     });
 
-    it("retires the earlier lookup without waiting for its late result", async () => {
-      const { viewer, pdfFile } = await prepareView();
+    it("retires the earlier lookup without waiting for its late result", async (t) => {
+      const { viewer, pdfFile } = await prepareView(t);
       const earlier = Promise.withResolvers();
-      const sync = spyOn(mainModule, "syncToPdf").and.returnValues(
-        earlier.promise,
-        Promise.resolve({ pdfPath: pdfFile, page: 2, x: 12, y: 34 }),
+      const sync = t.mock.method(
+        mainModule,
+        "syncToPdf",
+        (
+          (values) => () =>
+            values.shift()
+        )([earlier.promise, Promise.resolve({ pdfPath: pdfFile, page: 2, x: 12, y: 34 })]),
       );
       const first = mainModule.synctex();
-      const firstSignal = sync.calls.mostRecent().args[3].signal;
+      const firstSignal = sync.mock.calls.at(-1).arguments[3].signal;
       const second = mainModule.synctex();
       await Promise.all([first, second]);
-      expect(firstSignal.aborted).toBeTrue();
+      assert.equal(firstSignal.aborted, true);
       earlier.resolve({ pdfPath: pdfFile, page: 1, x: 0, y: 0 });
       await flushMicrotasks();
-      expect(viewer.scrollToPosition).toHaveBeenCalledTimes(1);
-      expect(viewer.scrollToPosition.calls.mostRecent().args[0]).toBe(2);
+      assert.equal(viewer.scrollToPosition.mock.callCount(), 1);
+      assert.equal(viewer.scrollToPosition.mock.calls.at(-1).arguments[0], 2);
     });
 
-    it("abandons a pending viewer readiness wait after focus moves to another pane", async () => {
+    it("abandons a pending viewer readiness wait after focus moves to another pane", async (t) => {
       const readiness = Promise.withResolvers();
       const waiting = Promise.withResolvers();
-      const { workspace, sourcePane, focusSource, viewer, pdfFile } = await prepareView({
+      const { workspace, sourcePane, focusSource, viewer, pdfFile } = await prepareView(t, {
         whenReady: () => {
           waiting.resolve();
           return readiness.promise;
         },
       });
       const otherPane = sourcePane.splitDown({ activate: false });
-      spyOn(mainModule, "syncToPdf").and.resolveTo({ pdfPath: pdfFile, page: 1, x: 12, y: 34 });
+      t.mock.method(
+        mainModule,
+        "syncToPdf",
+        (
+          (value) => () =>
+            Promise.resolve(value)
+        )({ pdfPath: pdfFile, page: 1, x: 12, y: 34 }),
+      );
       const syncing = mainModule.synctex();
       try {
         await waiting.promise;
@@ -277,26 +311,33 @@ describe("latex-tools", () => {
         await syncing;
         readiness.resolve();
         await flushMicrotasks();
-        expect(workspace.getActivePane()).toBe(otherPane);
-        expect(viewer.scrollToPosition).not.toHaveBeenCalled();
-        expect(focusSource).not.toHaveBeenCalled();
+        assert.equal(workspace.getActivePane(), otherPane);
+        assert.equal(viewer.scrollToPosition.mock.callCount(), 0);
+        assert.equal(focusSource.mock.callCount(), 0);
       } finally {
         readiness.resolve();
         await syncing;
       }
     });
 
-    it("leaves the selected pane alone when an obsolete PDF opener finally returns", async () => {
+    it("leaves the selected pane alone when an obsolete PDF opener finally returns", async (t) => {
       const opening = Promise.withResolvers();
       const opened = Promise.withResolvers();
-      const { workspace, sourcePane, focusSource, viewer, pdfFile } = await prepareView({
+      const { workspace, sourcePane, focusSource, viewer, pdfFile } = await prepareView(t, {
         open: () => {
           opening.resolve();
           return opened.promise;
         },
       });
       const otherPane = sourcePane.splitDown({ activate: false });
-      spyOn(mainModule, "syncToPdf").and.resolveTo({ pdfPath: pdfFile, page: 1, x: 12, y: 34 });
+      t.mock.method(
+        mainModule,
+        "syncToPdf",
+        (
+          (value) => () =>
+            Promise.resolve(value)
+        )({ pdfPath: pdfFile, page: 1, x: 12, y: 34 }),
+      );
       const syncing = mainModule.synctex();
       try {
         await opening.promise;
@@ -304,9 +345,9 @@ describe("latex-tools", () => {
         await syncing;
         opened.resolve(viewer);
         await flushMicrotasks();
-        expect(workspace.getActivePane()).toBe(otherPane);
-        expect(workspace.paneForItem(viewer)).toBeUndefined();
-        expect(focusSource).not.toHaveBeenCalled();
+        assert.equal(workspace.getActivePane(), otherPane);
+        assert.equal(workspace.paneForItem(viewer), undefined);
+        assert.equal(focusSource.mock.callCount(), 0);
       } finally {
         opened.resolve(viewer);
         await syncing;
@@ -323,24 +364,27 @@ describe("latex-tools", () => {
       const changes = [];
       const disposable = mainModule.buildService.onDidChangeObserved((data) => changes.push(data));
 
-      expect(mainModule.setCompileOnSaveForFile(file, true)).toBe(true);
-      expect(mainModule.isCompileOnSaveEnabledForFile(file)).toBe(true);
-      expect(mainModule.getCompileOnSaveFiles()).toEqual([path.resolve(file)]);
+      assert.equal(mainModule.setCompileOnSaveForFile(file, true), true);
+      assert.equal(mainModule.isCompileOnSaveEnabledForFile(file), true);
+      assert.deepEqual(mainModule.getCompileOnSaveFiles(), [path.resolve(file)]);
 
       // Enabling twice is a no-op.
-      expect(mainModule.setCompileOnSaveForFile(file, true)).toBe(false);
+      assert.equal(mainModule.setCompileOnSaveForFile(file, true), false);
 
-      expect(mainModule.setCompileOnSaveForFile(file, false)).toBe(true);
-      expect(mainModule.isCompileOnSaveEnabledForFile(file)).toBe(false);
-      expect(mainModule.getCompileOnSaveFiles()).toEqual([]);
+      assert.equal(mainModule.setCompileOnSaveForFile(file, false), true);
+      assert.equal(mainModule.isCompileOnSaveEnabledForFile(file), false);
+      assert.deepEqual(mainModule.getCompileOnSaveFiles(), []);
 
-      expect(changes.map((c) => c.enabled)).toEqual([true, false]);
+      assert.deepEqual(
+        changes.map((c) => c.enabled),
+        [true, false],
+      );
       disposable.dispose();
     });
 
     it("rejects non-tex files", () => {
-      expect(mainModule.setCompileOnSaveForFile("/tmp/doc.txt", true)).toBe(false);
-      expect(mainModule.isCompileOnSaveEnabledForFile("/tmp/doc.txt")).toBe(false);
+      assert.equal(mainModule.setCompileOnSaveForFile("/tmp/doc.txt", true), false);
+      assert.equal(mainModule.isCompileOnSaveEnabledForFile("/tmp/doc.txt"), false);
     });
   });
 
@@ -358,7 +402,7 @@ describe("latex-tools", () => {
       mainModule.cleanFile(path.join(dir, "doc.tex"));
 
       const remaining = fs.readdirSync(dir).sort();
-      expect(remaining).toEqual(["doc.pdf", "doc.tex", "other.aux"]);
+      assert.deepEqual(remaining, ["doc.pdf", "doc.tex", "other.aux"]);
     });
   });
 
@@ -366,7 +410,7 @@ describe("latex-tools", () => {
     let parser;
 
     beforeEach(() => {
-      const LogParser = require("../lib/log-parser");
+      const LogParser = require("../../lib/log-parser");
       parser = new LogParser();
     });
 
@@ -378,10 +422,10 @@ describe("latex-tools", () => {
         "",
       ].join("\n");
       const messages = parser.parse(log, "/proj/doc.tex");
-      expect(messages.length).toBe(1);
-      expect(messages[0].severity).toBe("error");
-      expect(messages[0].excerpt).toBe("Undefined control sequence.");
-      expect(messages[0].location.position.start.row).toBe(4);
+      assert.equal(messages.length, 1);
+      assert.equal(messages[0].severity, "error");
+      assert.equal(messages[0].excerpt, "Undefined control sequence.");
+      assert.equal(messages[0].location.position.start.row, 4);
     });
 
     it("parses file:line:message errors", () => {
@@ -391,10 +435,10 @@ describe("latex-tools", () => {
         "",
       ].join("\n");
       const messages = parser.parse(log, "/proj/doc.tex");
-      expect(messages.length).toBe(1);
-      expect(messages[0].severity).toBe("error");
-      expect(messages[0].location.position.start.row).toBe(11);
-      expect(messages[0].location.fullPath).toBe(path.resolve("/proj", "./doc.tex"));
+      assert.equal(messages.length, 1);
+      assert.equal(messages[0].severity, "error");
+      assert.equal(messages[0].location.position.start.row, 11);
+      assert.equal(messages[0].location.fullPath, path.resolve("/proj", "./doc.tex"));
     });
 
     it("parses package warnings with input line numbers", () => {
@@ -404,10 +448,10 @@ describe("latex-tools", () => {
         "",
       ].join("\n");
       const messages = parser.parse(log, "/proj/doc.tex");
-      expect(messages.length).toBe(1);
-      expect(messages[0].severity).toBe("warning");
-      expect(messages[0].excerpt).toContain("Package hyperref");
-      expect(messages[0].location.position.start.row).toBe(41);
+      assert.equal(messages.length, 1);
+      assert.equal(messages[0].severity, "warning");
+      assert.ok(messages[0].excerpt.includes("Package hyperref"));
+      assert.equal(messages[0].location.position.start.row, 41);
     });
 
     it("parses overfull box messages as info", () => {
@@ -417,10 +461,10 @@ describe("latex-tools", () => {
         "",
       ].join("\n");
       const messages = parser.parse(log, "/proj/doc.tex");
-      expect(messages.length).toBe(1);
-      expect(messages[0].severity).toBe("info");
-      expect(messages[0].location.position.start.row).toBe(7);
-      expect(messages[0].location.position.end.row).toBe(8);
+      assert.equal(messages.length, 1);
+      assert.equal(messages[0].severity, "info");
+      assert.equal(messages[0].location.position.start.row, 7);
+      assert.equal(messages[0].location.position.end.row, 8);
     });
 
     it("parses package info messages as hints", () => {
@@ -430,10 +474,10 @@ describe("latex-tools", () => {
         "",
       ].join("\n");
       const messages = parser.parse(log, "/proj/doc.tex");
-      expect(messages.length).toBe(1);
-      expect(messages[0].severity).toBe("hint");
-      expect(messages[0].excerpt).toContain("Package hyperref");
-      expect(messages[0].location.position.start.row).toBe(5);
+      assert.equal(messages.length, 1);
+      assert.equal(messages[0].severity, "hint");
+      assert.ok(messages[0].excerpt.includes("Package hyperref"));
+      assert.equal(messages[0].location.position.start.row, 5);
     });
 
     it("computes statistics across severities", () => {
@@ -450,47 +494,47 @@ describe("latex-tools", () => {
       ].join("\n");
       parser.parse(log, "/proj/doc.tex");
       const stats = parser.getStatistics();
-      expect(stats.errors).toBe(1);
-      expect(stats.warnings).toBe(1);
-      expect(stats.info).toBe(1);
-      expect(stats.hints).toBe(1);
+      assert.equal(stats.errors, 1);
+      assert.equal(stats.warnings, 1);
+      assert.equal(stats.info, 1);
+      assert.equal(stats.hints, 1);
     });
   });
 
   describe("utils", () => {
     const { detectEngineFromMagicComment, detectRootFromMagicComment, matchesPattern } = require(
-      path.join(__dirname, "..", "lib", "utils"),
+      path.join(__dirname, "../..", "lib", "utils"),
     );
 
     it("detects the engine magic comment", () => {
       const dir = makeTempDir();
       const file = path.join(dir, "doc.tex");
       fs.writeFileSync(file, "% !TEX program = xelatex\n\\documentclass{article}\n");
-      expect(detectEngineFromMagicComment(file)).toBe("xelatex");
+      assert.equal(detectEngineFromMagicComment(file), "xelatex");
     });
 
     it("ignores unknown engines and missing comments", () => {
       const dir = makeTempDir();
       const file = path.join(dir, "doc.tex");
       fs.writeFileSync(file, "% !TEX program = tectonic\n\\documentclass{article}\n");
-      expect(detectEngineFromMagicComment(file)).toBe(null);
+      assert.equal(detectEngineFromMagicComment(file), null);
       fs.writeFileSync(file, "\\documentclass{article}\n");
-      expect(detectEngineFromMagicComment(file)).toBe(null);
-      expect(detectEngineFromMagicComment(path.join(dir, "missing.tex"))).toBe(null);
+      assert.equal(detectEngineFromMagicComment(file), null);
+      assert.equal(detectEngineFromMagicComment(path.join(dir, "missing.tex")), null);
     });
 
     it("detects the root magic comment and appends .tex when missing", () => {
       const dir = makeTempDir();
       const file = path.join(dir, "child.tex");
       fs.writeFileSync(file, "% !TEX root = ../main\n");
-      expect(detectRootFromMagicComment(file)).toBe(path.resolve(dir, "..", "main.tex"));
+      assert.equal(detectRootFromMagicComment(file), path.resolve(dir, "..", "main.tex"));
     });
 
     it("matches wildcard clean patterns", () => {
-      expect(matchesPattern("doc.aux", "*.aux", "doc")).toBe(true);
-      expect(matchesPattern("doc.bcf-junk", "*.bcf*", "doc")).toBe(true);
-      expect(matchesPattern("doc.tex", "*.aux", "doc")).toBe(false);
-      expect(matchesPattern("doc.mtc3", "{basename}.mtc?", "doc")).toBe(true);
+      assert.equal(matchesPattern("doc.aux", "*.aux", "doc"), true);
+      assert.equal(matchesPattern("doc.bcf-junk", "*.bcf*", "doc"), true);
+      assert.equal(matchesPattern("doc.tex", "*.aux", "doc"), false);
+      assert.equal(matchesPattern("doc.mtc3", "{basename}.mtc?", "doc"), true);
     });
   });
 
@@ -510,15 +554,21 @@ describe("latex-tools", () => {
           "",
         ].join("\n"),
       );
-      const { diagnosticsFor, snapshotDiagnostics } = require("../lib/latex-target");
+      const { diagnosticsFor, snapshotDiagnostics } = require("../../lib/latex-target");
       const result = { code: 0, plan: { diagnosticSnapshot: snapshotDiagnostics(file) } };
       lumine.config.set("latex-tools.outputVerbosity", "default");
-      expect(diagnosticsFor(file, result).map((message) => message.severity)).toEqual(["warning"]);
+      assert.deepEqual(
+        diagnosticsFor(file, result).map((message) => message.severity),
+        ["warning"],
+      );
       lumine.config.set("latex-tools.outputVerbosity", "extended");
       const messages = diagnosticsFor(file, result);
-      expect(messages.map((message) => message.severity)).toEqual(["warning", "info", "hint"]);
-      expect(messages[0].location.file).toBe(file);
-      expect(messages[0].reference.file).toBe(file.replace(/\.tex$/, ".log"));
+      assert.deepEqual(
+        messages.map((message) => message.severity),
+        ["warning", "info", "hint"],
+      );
+      assert.equal(messages[0].location.file, file);
+      assert.equal(messages[0].reference.file, file.replace(/\.tex$/, ".log"));
     });
   });
 });

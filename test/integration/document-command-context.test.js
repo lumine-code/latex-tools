@@ -1,12 +1,13 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 
 describe("LaTeX document command context", () => {
   let main, directory, editor, source, pdf;
-  beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+  beforeEach(async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
     const language = await lumine.packages.activatePackage("language-text");
     await language.resourceLoadPromise;
     directory = fs.realpathSync.native(
@@ -19,9 +20,9 @@ describe("LaTeX document command context", () => {
     editor = await lumine.workspace.open(source);
     await lumine.packages.activatePackage("tasks");
     main = (await lumine.packages.activatePackage("latex-tools")).mainModule;
-    spyOn(main, "runCompilation").and.returnValue(true);
-    spyOn(main, "cleanFile");
-    spyOn(main, "_openPdfDirect").and.resolveTo();
+    t.mock.method(main, "runCompilation", () => true);
+    t.mock.method(main, "cleanFile", () => {});
+    t.mock.method(main, "_openPdfDirect", async () => {});
   });
   afterEach(async () => {
     await lumine.workspace.discardEditorWindows();
@@ -40,28 +41,31 @@ describe("LaTeX document command context", () => {
 
   it("resolves a PDF's source without borrowing the active text editor", () => {
     const document = main.commandDocument(pdfEvent());
-    expect(document.filePath).toBe(source);
-    expect(document.editor).toBeNull();
-    expect(document.pdf).toBe(true);
-    expect(main.isCommandAvailable(pdfEvent(), "compile")).toBe(true);
+    assert.equal(document.filePath, source);
+    assert.equal(document.editor, null);
+    assert.equal(document.pdf, true);
+    assert.equal(main.isCommandAvailable(pdfEvent(), "compile"), true);
   });
   it("keeps an explicitly empty context empty", async () => {
-    expect(main.isCommandAvailable({ context: {} }, "compile")).toBe(false);
+    assert.equal(main.isCommandAvailable({ context: {} }, "compile"), false);
     await main.compile({ context: {} });
-    expect(main.runCompilation).not.toHaveBeenCalled();
+    assert.equal(main.runCompilation.mock.callCount(), 0);
   });
   it("compiles the PDF's source through the ordinary compile command", async () => {
     await main.compile(pdfEvent());
-    expect(main.runCompilation).toHaveBeenCalledOnceWith(source);
+    assert.deepEqual(
+      main.runCompilation.mock.calls.map((call) => call.arguments),
+      [[source]],
+    );
   });
 
-  it("uses the renamed source in the PDF's window without scanning editors or resolving aliases", async () => {
+  it("uses the renamed source in the PDF's window without scanning editors or resolving aliases", async (t) => {
     const workspace = lumine.workspace;
     const extra = await workspace.openEditorWindow({ show: false });
     const pane = extra.getEditorContainer().getActivePane();
     const copy = await workspace.open(source, { pane });
-    expect(copy).not.toBe(editor);
-    expect(copy.getBuffer()).toBe(editor.getBuffer());
+    assert.notEqual(copy, editor);
+    assert.equal(copy.getBuffer(), editor.getBuffer());
     const documentPane = pane.splitRight({ activate: false });
     const renamed = path.join(directory, "renamed.tex");
     editor.getBuffer().setPath(renamed);
@@ -69,37 +73,49 @@ describe("LaTeX document command context", () => {
       documentPane,
       documentItem: { filePath: renamed.replace(/\.tex$/, ".pdf") },
     };
-    const scan = spyOn(workspace, "getTextEditors").and.callThrough();
-    const resolve = spyOn(fs.realpathSync, "native").and.callThrough();
-    const observe = spyOn(main, "setCompileOnSaveForFile");
-    expect(main.editorForPath(renamed, context)).toBe(copy);
-    expect(main.editorForPath(renamed, { documentPane: workspace.paneForItem(editor) })).toBe(
+    const scan = t.mock.method(workspace, "getTextEditors");
+    const resolve = t.mock.method(fs.realpathSync, "native");
+    const observe = t.mock.method(main, "setCompileOnSaveForFile", () => {});
+    assert.equal(main.editorForPath(renamed, context), copy);
+    assert.equal(
+      main.editorForPath(renamed, { documentPane: workspace.paneForItem(editor) }),
       editor,
     );
     main.disableCompileOnSave(copy.id);
-    expect(observe).toHaveBeenCalledOnceWith(renamed, false);
-    expect(scan).not.toHaveBeenCalled();
-    expect(resolve).not.toHaveBeenCalled();
-    spyOn(main, "getRootFilePath").and.returnValue(renamed);
-    spyOn(editor, "save").and.resolveTo();
-    spyOn(copy, "getFileState").and.returnValue("modified");
-    spyOn(copy, "save").and.resolveTo();
+    assert.deepEqual(
+      observe.mock.calls.map((call) => call.arguments),
+      [[renamed, false]],
+    );
+    assert.equal(scan.mock.callCount(), 0);
+    assert.equal(resolve.mock.callCount(), 0);
+    t.mock.method(main, "getRootFilePath", () => renamed);
+    t.mock.method(editor, "save", async () => {});
+    t.mock.method(copy, "getFileState", () => "modified");
+    t.mock.method(copy, "save", async () => {});
     await main.compile({ context });
-    expect(copy.save).toHaveBeenCalledTimes(1);
-    expect(editor.save).not.toHaveBeenCalled();
-    expect(main.runCompilation).toHaveBeenCalledOnceWith(renamed);
+    assert.equal(copy.save.mock.callCount(), 1);
+    assert.equal(editor.save.mock.callCount(), 0);
+    assert.deepEqual(
+      main.runCompilation.mock.calls.map((call) => call.arguments),
+      [[renamed]],
+    );
   });
 
-  it("looks up each included document by path without walking unrelated editors", () => {
+  it("looks up each included document by path without walking unrelated editors", (t) => {
     const root = path.join(directory, "main.tex");
     const chapters = Array.from({ length: 10 }, (_, index) => `chapter-${index}`);
     fs.writeFileSync(root, chapters.map((name) => `\\input{${name}}`).join("\n"));
     for (const name of chapters) fs.writeFileSync(path.join(directory, name + ".tex"), "text");
-    const scan = spyOn(lumine.workspace, "getTextEditors").and.callThrough();
-    const paths = spyOn(lumine.workspace, "getTextEditorsForPath").and.callThrough();
-    expect(main.getDiagnosticPaths(root)).toHaveSize(chapters.length + 1);
-    expect(paths.calls.count()).toBe(chapters.length + 1);
-    expect(scan).not.toHaveBeenCalled();
+    const scan = t.mock.method(lumine.workspace, "getTextEditors");
+    const paths = t.mock.method(lumine.workspace, "getTextEditorsForPath");
+    assert.equal(
+      ((item) => item.size ?? item.length ?? Object.keys(item).length)(
+        main.getDiagnosticPaths(root),
+      ),
+      chapters.length + 1,
+    );
+    assert.equal(paths.mock.callCount(), chapters.length + 1);
+    assert.equal(scan.mock.callCount(), 0);
   });
 
   it("finds the editor opened through a directory alias when Tasks supplies the physical path", () => {
@@ -110,16 +126,19 @@ describe("LaTeX document command context", () => {
     fs.symlinkSync(real, alias, process.platform === "win32" ? "junction" : "dir");
     try {
       editor.getBuffer().setPath(path.join(alias, "chapter.tex"));
-      expect(main.editorForPath(path.join(real, "chapter.tex"))).toBe(editor);
+      assert.equal(main.editorForPath(path.join(real, "chapter.tex")), editor);
     } finally {
       editor.getBuffer().setPath(source);
       fs.unlinkSync(alias);
     }
   });
-  it("observes the PDF's source through the shared build service", () => {
-    const observe = spyOn(main, "setCompileOnSaveForFile").and.returnValue(true);
+  it("observes the PDF's source through the shared build service", (t) => {
+    const observe = t.mock.method(main, "setCompileOnSaveForFile", () => true);
     main.toggleCompileOnSave(pdfEvent());
-    expect(observe).toHaveBeenCalledOnceWith(source, true, source);
+    assert.deepEqual(
+      observe.mock.calls.map((call) => call.arguments),
+      [[source, true, source]],
+    );
   });
   it("uses the associated source for a renamed PDF even when a sibling TeX file exists", async () => {
     const published = path.join(directory, "published.pdf");
@@ -127,79 +146,113 @@ describe("LaTeX document command context", () => {
     main.buildService.associateArtifact({ providerId: "latex-tools", filePath: source }, published);
     const event = { context: { documentItem: { filePath: published } } };
     await main.compile(event);
-    expect(main.runCompilation).toHaveBeenCalledOnceWith(source);
+    assert.deepEqual(
+      main.runCompilation.mock.calls.map((call) => call.arguments),
+      [[source]],
+    );
   });
   it("cleans the PDF's source through the ordinary stop-and-clean command", async () => {
     await main.killAndClean(pdfEvent());
-    expect(main.cleanFile).toHaveBeenCalledOnceWith(source);
+    assert.deepEqual(
+      main.cleanFile.mock.calls.map((call) => call.arguments),
+      [[source]],
+    );
   });
   for (const outcome of ["confirmed stop", "unverified stop", "replacement build"]) {
-    it(`handles a ${outcome} before cleaning the PDF's source`, async () => {
+    it(`handles a ${outcome} before cleaning the PDF's source`, async (t) => {
       let finish;
       const job = {
         state: "running",
-        stop: jasmine.createSpy("stop"),
+        stop: t.mock.fn(),
         completion: new Promise((resolve) => {
           finish = resolve;
         }),
       };
-      const getJob = spyOn(main.buildService, "getJob").and.returnValue(job);
+      const getJob = t.mock.method(main.buildService, "getJob", () => job);
       const cleaning = main.killAndClean(pdfEvent());
-      expect(job.stop).toHaveBeenCalledTimes(1);
-      expect(main.cleanFile).not.toHaveBeenCalled();
+      assert.equal(job.stop.mock.callCount(), 1);
+      assert.equal(main.cleanFile.mock.callCount(), 0);
 
       job.state = "cancelled";
       if (outcome === "unverified stop") job.terminationError = new Error("Unverified stop");
-      if (outcome === "replacement build") getJob.and.returnValue({ state: "preparing" });
+      if (outcome === "replacement build")
+        getJob.mock.mockImplementation(
+          (
+            (value) => () =>
+              value
+          )({ state: "preparing" }),
+        );
       finish();
       await cleaning;
-      if (outcome === "confirmed stop") expect(main.cleanFile).toHaveBeenCalledOnceWith(source);
-      else expect(main.cleanFile).not.toHaveBeenCalled();
+      if (outcome === "confirmed stop")
+        assert.deepEqual(
+          main.cleanFile.mock.calls.map((call) => call.arguments),
+          [[source]],
+        );
+      else assert.equal(main.cleanFile.mock.callCount(), 0);
     });
   }
-  it("splits a PDF's source into its invoking pane", async () => {
+  it("splits a PDF's source into its invoking pane", async (t) => {
     const event = pdfEvent();
     const pane = lumine.workspace.paneForItem(editor);
     event.context.documentPane = pane;
-    const open = spyOn(lumine.workspace, "open").and.resolveTo({});
+    const open = t.mock.method(
+      lumine.workspace,
+      "open",
+      (
+        (value) => () =>
+          Promise.resolve(value)
+      )({}),
+    );
     await main.openDocumentPair(event);
-    expect(open).toHaveBeenCalledOnceWith(source, {
-      split: "left",
-      pane,
-      searchAllPanes: "window",
-    });
+    assert.deepEqual(
+      open.mock.calls.map((call) => call.arguments),
+      [
+        [
+          source,
+          {
+            split: "left",
+            pane,
+            searchAllPanes: "window",
+          },
+        ],
+      ],
+    );
   });
   it("splits a source's PDF into its invoking pane", async () => {
     const pane = lumine.workspace.paneForItem(editor);
     await main.openDocumentPair({
       context: { embeddedEditor: editor, documentItem: editor, documentPane: pane },
     });
-    expect(main._openPdfDirect).toHaveBeenCalledOnceWith(
-      pdf,
-      { split: "right", pane, searchAllPanes: "window" },
-      source,
+    assert.deepEqual(
+      main._openPdfDirect.mock.calls.map((call) => call.arguments),
+      [[pdf, { split: "right", pane, searchAllPanes: "window" }, source]],
     );
   });
 
-  it("associates an existing PDF with its closed root when opened from a chapter", async () => {
+  it("associates an existing PDF with its closed root when opened from a chapter", async (t) => {
     const chapter = path.join(directory, "chapter.tex");
     fs.writeFileSync(chapter, "% !TEX root = document.tex\nChapter\n");
     editor.destroy();
     const chapterEditor = await lumine.workspace.open(chapter);
-    const associate = spyOn(main.buildService, "associateArtifact").and.returnValue(true);
-    const open = spyOn(lumine.workspace, "open").and.callFake(() => {
-      expect(associate).toHaveBeenCalledOnceWith(
-        { providerId: "latex-tools", filePath: source },
-        pdf,
+    const associate = t.mock.method(main.buildService, "associateArtifact", () => true);
+    const open = t.mock.method(lumine.workspace, "open", () => {
+      assert.deepEqual(
+        associate.mock.calls.map((call) => call.arguments),
+        [[{ providerId: "latex-tools", filePath: source }, pdf]],
       );
       return Promise.resolve({});
     });
-    main._openPdfDirect.and.callThrough();
+    main._openPdfDirect.mock.restore();
+    const showing = t.mock.method(main, "_openPdfDirect");
     try {
-      expect(main.buildService.getJobs({ providerId: "latex-tools" })).toEqual([]);
+      assert.deepEqual(main.buildService.getJobs({ providerId: "latex-tools" }), []);
       main.openPdf({ context: { embeddedEditor: chapterEditor, documentItem: chapterEditor } });
-      await main._openPdfDirect.calls.mostRecent().returnValue;
-      expect(open).toHaveBeenCalledOnceWith(pdf, { searchAllPanes: true });
+      await showing.mock.calls.at(-1).result;
+      assert.deepEqual(
+        open.mock.calls.map((call) => call.arguments),
+        [[pdf, { searchAllPanes: true }]],
+      );
     } finally {
       chapterEditor.destroy();
     }
@@ -208,9 +261,12 @@ describe("LaTeX document command context", () => {
     const extra = await lumine.workspace.openEditorWindow({ show: false });
     const other = lumine.workspace.buildTextEditor();
     extra.getEditorContainer().getActivePane().activateItem(other, { activatePane: true });
-    expect(lumine.workspace.getActiveTextEditor()).toBe(other);
+    assert.equal(lumine.workspace.getActiveTextEditor(), other);
     await main.compile({ context: { embeddedEditor: editor, documentItem: editor } });
-    expect(main.runCompilation).toHaveBeenCalledOnceWith(source);
+    assert.deepEqual(
+      main.runCompilation.mock.calls.map((call) => call.arguments),
+      [[source]],
+    );
   });
   it("uses an embedded document editor from command dispatch", async () => {
     const element = document.createElement("div");
@@ -223,7 +279,10 @@ describe("LaTeX document command context", () => {
     pane.activateItem(item);
     try {
       await lumine.commands.dispatch(element, "latex-tools:compile");
-      expect(main.runCompilation).toHaveBeenCalledOnceWith(source);
+      assert.deepEqual(
+        main.runCompilation.mock.calls.map((call) => call.arguments),
+        [[source]],
+      );
     } finally {
       await pane.destroyItem(item);
     }

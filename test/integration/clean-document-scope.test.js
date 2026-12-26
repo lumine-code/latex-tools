@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -6,20 +8,19 @@ const childProcess = require("node:child_process");
 describe("LaTeX document cleanup scope", () => {
   let directory, editor, projectPaths;
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
+      t.mock.method(lumine.shell, method, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
     const spawn = childProcess.spawn;
-    spyOn(childProcess, "spawn").and.callFake((command, ...args) => {
+    t.mock.method(childProcess, "spawn", (command, ...args) => {
       if (/^latexmk(?:\.exe)?$/i.test(path.basename(command)))
         throw new Error("No compiler in cleanup fixtures");
       return spawn.call(childProcess, command, ...args);
     });
-    spyOn(childProcess, "execFileSync").and.throwError(
-      "No external executable in cleanup fixtures",
-    );
+    t.mock.method(childProcess, "execFileSync", () => {
+      throw new Error("No external executable in cleanup fixtures");
+    });
     if (lumine.packages.isPackageActive("latex-tools"))
       await lumine.packages.deactivatePackage("latex-tools");
     if (lumine.packages.isPackageLoaded("latex-tools"))
@@ -31,7 +32,7 @@ describe("LaTeX document cleanup scope", () => {
     lumine.project.setPaths([directory]);
     for (const name of ["first.tex", "second.tex"])
       fs.writeFileSync(path.join(directory, name), "\\documentclass{article}\n");
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("tasks");
     await lumine.packages.activatePackage("latex-tools");
     lumine.config.unset("latex-tools.cleanExtensions");
@@ -75,90 +76,116 @@ describe("LaTeX document cleanup scope", () => {
     writeAuxiliaries("mtc0");
     await clean();
     for (const extension of ["bcf-SAVE-ERROR", "mtc0"]) {
-      expect(fs.existsSync(path.join(directory, `first.${extension}`))).toBeFalse();
-      expect(fs.existsSync(path.join(directory, `second.${extension}`))).toBeTrue();
+      assert.equal(fs.existsSync(path.join(directory, `first.${extension}`)), false);
+      assert.equal(fs.existsSync(path.join(directory, `second.${extension}`)), true);
     }
-    expect(fs.existsSync(editor.getPath())).toBeTrue();
+    assert.equal(fs.existsSync(editor.getPath()), true);
   });
 
   it("retains document-scoped ordinary extension cleanup", async () => {
     writeAuxiliaries("aux");
     await clean();
-    expect(fs.existsSync(path.join(directory, "first.aux"))).toBeFalse();
-    expect(fs.existsSync(path.join(directory, "second.aux"))).toBeTrue();
+    assert.equal(fs.existsSync(path.join(directory, "first.aux")), false);
+    assert.equal(fs.existsSync(path.join(directory, "second.aux")), true);
   });
 
-  it("removes bibliography files once despite overlapping default patterns", async () => {
+  it("removes bibliography files once despite overlapping default patterns", async (t) => {
     writeAuxiliaries("bcf");
     writeAuxiliaries("bcf-SAVE-ERROR");
-    const unlink = spyOn(fs, "unlinkSync").and.callThrough();
-    const success = spyOn(lumine.notifications, "addSuccess").and.callThrough();
-    const warning = spyOn(lumine.notifications, "addWarning").and.callThrough();
+    const unlink = t.mock.method(fs, "unlinkSync");
+    const success = t.mock.method(lumine.notifications, "addSuccess");
+    const warning = t.mock.method(lumine.notifications, "addWarning");
 
     await clean();
 
-    expect(unlink.calls.allArgs()).toEqual([
-      [path.join(directory, "first.bcf")],
-      [path.join(directory, "first.bcf-SAVE-ERROR")],
-    ]);
-    expect(success).toHaveBeenCalledOnceWith("Cleaned 2 auxiliary file(s)", {
-      detail: "first.bcf\nfirst.bcf-SAVE-ERROR",
-      detailCollapsed: true,
-      dismissable: true,
-    });
-    expect(warning).not.toHaveBeenCalled();
+    assert.deepEqual(
+      unlink.mock.calls.map((call) => call.arguments),
+      [[path.join(directory, "first.bcf")], [path.join(directory, "first.bcf-SAVE-ERROR")]],
+    );
+    assert.deepEqual(
+      success.mock.calls.map((call) => call.arguments),
+      [
+        [
+          "Cleaned 2 auxiliary file(s)",
+          {
+            detail: "first.bcf\nfirst.bcf-SAVE-ERROR",
+            detailCollapsed: true,
+            dismissable: true,
+          },
+        ],
+      ],
+    );
+    assert.equal(warning.mock.callCount(), 0);
     for (const extension of ["bcf", "bcf-SAVE-ERROR"]) {
-      expect(fs.existsSync(path.join(directory, `first.${extension}`))).toBeFalse();
-      expect(fs.existsSync(path.join(directory, `second.${extension}`))).toBeTrue();
+      assert.equal(fs.existsSync(path.join(directory, `first.${extension}`)), false);
+      assert.equal(fs.existsSync(path.join(directory, `second.${extension}`)), true);
     }
   });
 
-  it("deduplicates wildcard matches before ordinary extension matches", async () => {
+  it("deduplicates wildcard matches before ordinary extension matches", async (t) => {
     writeAuxiliaries("bcf");
     lumine.config.set("latex-tools.cleanExtensions", ["{basename}.bcf*", "{basename}.*", "bcf"]);
-    const unlink = spyOn(fs, "unlinkSync").and.callThrough();
-    const warning = spyOn(lumine.notifications, "addWarning").and.callThrough();
+    const unlink = t.mock.method(fs, "unlinkSync");
+    const warning = t.mock.method(lumine.notifications, "addWarning");
 
     await clean();
 
-    expect(unlink).toHaveBeenCalledOnceWith(path.join(directory, "first.bcf"));
-    expect(warning).not.toHaveBeenCalled();
-    expect(fs.existsSync(editor.getPath())).toBeTrue();
+    assert.deepEqual(
+      unlink.mock.calls.map((call) => call.arguments),
+      [[path.join(directory, "first.bcf")]],
+    );
+    assert.equal(warning.mock.callCount(), 0);
+    assert.equal(fs.existsSync(editor.getPath()), true);
   });
 
-  it("reports an actual deletion failure once when patterns overlap", async () => {
+  it("reports an actual deletion failure once when patterns overlap", async (t) => {
     writeAuxiliaries("bcf");
-    const unlink = spyOn(fs, "unlinkSync").and.throwError(
-      Object.assign(new Error("Permission denied"), { code: "EACCES" }),
+    const unlink = t.mock.method(
+      fs,
+      "unlinkSync",
+      ((value) => () => {
+        throw typeof value === "string" ? new Error(value) : value;
+      })(Object.assign(new Error("Permission denied"), { code: "EACCES" })),
     );
-    const warning = spyOn(lumine.notifications, "addWarning").and.callThrough();
+    const warning = t.mock.method(lumine.notifications, "addWarning");
 
     await clean();
 
-    expect(unlink).toHaveBeenCalledOnceWith(path.join(directory, "first.bcf"));
-    expect(warning).toHaveBeenCalledOnceWith("Failed to delete 1 file(s)", {
-      detail: "first.bcf",
-      detailCollapsed: false,
-      dismissable: true,
-    });
-    expect(fs.existsSync(path.join(directory, "first.bcf"))).toBeTrue();
+    assert.deepEqual(
+      unlink.mock.calls.map((call) => call.arguments),
+      [[path.join(directory, "first.bcf")]],
+    );
+    assert.deepEqual(
+      warning.mock.calls.map((call) => call.arguments),
+      [
+        [
+          "Failed to delete 1 file(s)",
+          {
+            detail: "first.bcf",
+            detailCollapsed: false,
+            dismissable: true,
+          },
+        ],
+      ],
+    );
+    assert.equal(fs.existsSync(path.join(directory, "first.bcf")), true);
   });
 
   it("preserves a user's explicitly configured directory-wide wildcard", async () => {
     writeAuxiliaries("bcf-SAVE-ERROR");
     lumine.config.set("latex-tools.cleanExtensions", ["*.bcf*"]);
     await clean();
-    expect(fs.existsSync(path.join(directory, "first.bcf-SAVE-ERROR"))).toBeFalse();
-    expect(fs.existsSync(path.join(directory, "second.bcf-SAVE-ERROR"))).toBeFalse();
+    assert.equal(fs.existsSync(path.join(directory, "first.bcf-SAVE-ERROR")), false);
+    assert.equal(fs.existsSync(path.join(directory, "second.bcf-SAVE-ERROR")), false);
   });
 
   for (const command of ["clean", "kill-and-clean"]) {
-    it(`waits to ${command} until another Tasks manager releases the output locks`, async () => {
+    it(`waits to ${command} until another Tasks manager releases the output locks`, async (t) => {
       const { mainModule: main } = lumine.packages.getActivePackage("latex-tools");
       const service = main.buildService;
       const other = new service.constructor();
-      const acquire = spyOn(service, "withOutputLocks").and.callThrough();
-      const { outputLocksFor } = require("../lib/latex-target");
+      const acquire = t.mock.method(service, "withOutputLocks");
+      const { outputLocksFor } = require("../../lib/latex-target");
       const paths = await outputLocksFor(editor.getPath(), new AbortController().signal);
       const locked = Promise.withResolvers();
       const release = Promise.withResolvers();
@@ -172,15 +199,18 @@ describe("LaTeX document cleanup scope", () => {
       try {
         await locked.promise;
         cleanup = clean(command);
-        await conditionPromise(() => acquire.calls.count() === 1, "cleanup to request the locks");
-        expect(fs.readFileSync(auxiliary, "utf8")).toBe("intermediate output");
+        await conditionPromise(
+          () => acquire.mock.callCount() === 1,
+          "cleanup to request the locks",
+        );
+        assert.equal(fs.readFileSync(auxiliary, "utf8"), "intermediate output");
       } finally {
         release.resolve();
         await holding;
         await cleanup;
         other.dispose();
       }
-      expect(fs.existsSync(auxiliary)).toBeFalse();
+      assert.equal(fs.existsSync(auxiliary), false);
     });
   }
 
@@ -188,15 +218,15 @@ describe("LaTeX document cleanup scope", () => {
     writeAuxiliaries("aux");
     await lumine.packages.deactivatePackage("tasks");
     const workspace = lumine.workspace.getElement();
-    expect(lumine.commands.canDispatch(workspace, "latex-tools:clean")).toBeFalse();
-    expect(lumine.commands.canDispatch(workspace, "latex-tools:kill-and-clean")).toBeFalse();
-    expect(fs.existsSync(path.join(directory, "first.aux"))).toBeTrue();
+    assert.equal(lumine.commands.canDispatch(workspace, "latex-tools:clean"), false);
+    assert.equal(lumine.commands.canDispatch(workspace, "latex-tools:kill-and-clean"), false);
+    assert.equal(fs.existsSync(path.join(directory, "first.aux")), true);
   });
 
-  it("cancels a cleanup waiting for the locks when its package deactivates", async () => {
+  it("cancels a cleanup waiting for the locks when its package deactivates", async (t) => {
     const service = lumine.packages.getActivePackage("latex-tools").mainModule.buildService;
     const entered = Promise.withResolvers();
-    spyOn(service, "withOutputLocks").and.callFake((_paths, _callback, { signal }) => {
+    t.mock.method(service, "withOutputLocks", (_paths, _callback, { signal }) => {
       entered.resolve(signal);
       return new Promise((_resolve, reject) => {
         signal.addEventListener("abort", () => reject(signal.reason), { once: true });
@@ -207,7 +237,7 @@ describe("LaTeX document cleanup scope", () => {
     const signal = await entered.promise;
     await lumine.packages.deactivatePackage("latex-tools");
     await cleaning;
-    expect(signal.aborted).toBeTrue();
-    expect(fs.existsSync(path.join(directory, "first.aux"))).toBeTrue();
+    assert.equal(signal.aborted, true);
+    assert.equal(fs.existsSync(path.join(directory, "first.aux")), true);
   });
 });

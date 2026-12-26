@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -7,8 +9,7 @@ const { EventEmitter } = require("node:events");
 describe("LaTeX automatic compilation source paths", () => {
   let main, service, directory, source, chapter, figure, image, bibliography;
   let children, leases, previousPaths;
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     previousPaths = lumine.project.getPaths();
     directory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), "latex-observed-inputs-")),
@@ -33,14 +34,12 @@ describe("LaTeX automatic compilation source paths", () => {
     leases = [];
     children = [];
     const nativeSpawn = childProcess.spawn;
-    spyOn(childProcess, "spawn").and.callFake((command, ...args) => {
+    t.mock.method(childProcess, "spawn", (command, ...args) => {
       if (command !== "latexmk") return nativeSpawn.call(childProcess, command, ...args);
       const child = new EventEmitter();
       child.stdout = new EventEmitter();
       child.stderr = new EventEmitter();
-      child.kill = jasmine
-        .createSpy("stop compiler")
-        .and.callFake((signal) => child.emit("close", null, signal));
+      child.kill = t.mock.fn((signal) => child.emit("close", null, signal));
       children.push(child);
       return child;
     });
@@ -61,9 +60,9 @@ describe("LaTeX automatic compilation source paths", () => {
 
   it("supplies compiler inputs for diagnostics without expanding automatic observation", () => {
     const provider = service.providers.get("latex-tools").provider;
-    expect(provider.getObservedPaths).toBeUndefined();
-    expect(provider.getWatchPaths).toBeUndefined();
-    expect(provider.getDiagnosticPaths(source)).toEqual([
+    assert.equal(provider.getObservedPaths, undefined);
+    assert.equal(provider.getWatchPaths, undefined);
+    assert.deepEqual(provider.getDiagnosticPaths(source), [
       source,
       chapter,
       figure,
@@ -72,17 +71,20 @@ describe("LaTeX automatic compilation source paths", () => {
     ]);
   });
 
-  it("builds same-text root saves and ignores dependency and compiler output changes", async () => {
+  it("builds same-text root saves and ignores dependency and compiler output changes", async (t) => {
     const watched = [];
     const nativeWatch = lumine.fileWatchClient.watchFile.bind(lumine.fileWatchClient);
-    spyOn(lumine.fileWatchClient, "watchFile").and.callFake((filePath, ...args) => {
+    t.mock.method(lumine.fileWatchClient, "watchFile", (filePath, ...args) => {
       const file = nativeWatch(filePath, ...args);
       watched.push({ filePath, file });
       return file;
     });
     const provider = main.providePdfBuildProvider();
-    expect(provider.toggleCompileOnSave(source)).toBeTrue();
-    expect(watched.map(({ filePath }) => filePath)).toEqual([source]);
+    assert.equal(provider.toggleCompileOnSave(source), true);
+    assert.deepEqual(
+      watched.map(({ filePath }) => filePath),
+      [source],
+    );
     await Promise.all(watched.map(({ file }) => file.ready));
 
     const outputs = ["aux", "log", "bcf", "pdf", "synctex.gz"].map((extension) =>
@@ -109,47 +111,47 @@ describe("LaTeX automatic compilation source paths", () => {
       await timeoutPromise(250);
     };
     await changeDependenciesAndOutputs("updated before compilation\n");
-    expect(children.length).toBe(0);
-    expect(service.getJobs({ providerId: "latex-tools" })).toEqual([]);
+    assert.ok(children.length === 0);
+    assert.deepEqual(service.getJobs({ providerId: "latex-tools" }), []);
 
     const original = fs.readFileSync(source);
     fs.writeFileSync(source, original);
     await conditionPromise(() => children.length === 1, "the same-text root save to compile");
     const first = service.getJob({ providerId: "latex-tools", filePath: source });
-    expect(first.reason).toBe("save");
+    assert.equal(first.reason, "save");
     await changeDependenciesAndOutputs("updated during compilation\n");
     children[0].emit("close", 0, null);
     await first.completion;
     await timeoutPromise(250);
-    expect(children.length).toBe(1);
-    expect(service.getJobs({ providerId: "latex-tools" })).toEqual([first]);
-    expect(first.state).toBe("passed");
-    expect(main.getDiagnosticPaths(source)).toContain(figure);
+    assert.equal(children.length, 1);
+    assert.deepEqual(service.getJobs({ providerId: "latex-tools" }), [first]);
+    assert.equal(first.state, "passed");
+    assert.ok(main.getDiagnosticPaths(source).includes(figure));
 
     await changeDependenciesAndOutputs("updated after compilation\n");
-    expect(children.length).toBe(1);
-    expect(service.getJobs({ providerId: "latex-tools" })).toEqual([first]);
+    assert.equal(children.length, 1);
+    assert.deepEqual(service.getJobs({ providerId: "latex-tools" }), [first]);
 
     fs.writeFileSync(source, original);
     await conditionPromise(() => children.length === 2, "the next same-text root save to compile");
     const second = service.getJob({ providerId: "latex-tools", filePath: source });
-    expect(second).not.toBe(first);
-    expect(second.reason).toBe("save");
+    assert.notEqual(second, first);
+    assert.equal(second.reason, "save");
     children[1].emit("close", 0, null);
     await second.completion;
-    expect(second.state).toBe("passed");
-    expect(service.getJobs({ providerId: "latex-tools" })).toEqual([first, second]);
+    assert.equal(second.state, "passed");
+    assert.deepEqual(service.getJobs({ providerId: "latex-tools" }), [first, second]);
   });
 
-  it("queues one follow-up for a split same-text source save across completion", async () => {
+  it("queues one follow-up for a split same-text source save across completion", async (t) => {
     let sourceWatch;
     const nativeWatch = lumine.fileWatchClient.watchFile.bind(lumine.fileWatchClient);
-    spyOn(lumine.fileWatchClient, "watchFile").and.callFake((filePath, ...args) => {
+    t.mock.method(lumine.fileWatchClient, "watchFile", (filePath, ...args) => {
       const file = nativeWatch(filePath, ...args);
       if (filePath === source && !sourceWatch) sourceWatch = file;
       return file;
     });
-    expect(main.setCompileOnSaveForFile(source, true)).toBeTrue();
+    assert.equal(main.setCompileOnSaveForFile(source, true), true);
     const entry = [...service.observed.values()].find((item) => item.filePath === source);
     await entry.observation.ready;
     await entry.observation.hasChanges();
@@ -186,26 +188,26 @@ describe("LaTeX automatic compilation source paths", () => {
     }
     await first.completion;
     await entry.observation.hasChanges();
-    expect(intermediateSeen).toBeTrue();
-    expect(fs.readFileSync(source)).toEqual(original);
-    expect(first.state).toBe("passed");
+    assert.equal(intermediateSeen, true);
+    assert.deepEqual(fs.readFileSync(source), original);
+    assert.equal(first.state, "passed");
     await conditionPromise(() => children.length === 2, "the settled same-text save to compile");
     const second = service.getJob({ providerId: "latex-tools", filePath: source });
-    expect(second.reason).toBe("save");
+    assert.equal(second.reason, "save");
     children[1].emit("close", 0, null);
     await second.completion;
     await timeoutPromise(350);
-    expect(second.state).toBe("passed");
-    expect(children.length).toBe(2);
-    expect(service.getJobs({ providerId: "latex-tools" })).toEqual([first, second]);
+    assert.equal(second.state, "passed");
+    assert.equal(children.length, 2);
+    assert.deepEqual(service.getJobs({ providerId: "latex-tools" }), [first, second]);
 
     fs.appendFileSync(source, "% A meaningful root edit after the split write\n");
     await conditionPromise(() => children.length === 3, "the changed root to compile");
     const third = service.getJob({ providerId: "latex-tools", filePath: source });
-    expect(third.reason).toBe("save");
+    assert.equal(third.reason, "save");
     children[2].emit("close", 0, null);
     await third.completion;
-    expect(third.state).toBe("passed");
-    expect(service.getJobs({ providerId: "latex-tools" })).toEqual([first, second, third]);
+    assert.equal(third.state, "passed");
+    assert.deepEqual(service.getJobs({ providerId: "latex-tools" }), [first, second, third]);
   });
 });

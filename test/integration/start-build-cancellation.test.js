@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -36,25 +38,25 @@ describe("LaTeX root discovery for suspended documents", () => {
     extraEditors.push(editor);
     editor.setGrammar(lumine.grammars.nullGrammar);
   }
-  it("does not read a suspended sibling root or its recorder during root discovery", async () => {
+  it("does not read a suspended sibling root or its recorder during root discovery", async (t) => {
     const candidate = createFixture("suspended.tex", "\\documentclass{article}\n\\input{source}");
     const recorder = createFixture("suspended.fls", `INPUT ${filePath}\n`);
     await suspend(candidate);
-    const read = spyOn(fs, "readFileSync").and.callThrough();
-    expect(main.findRootCandidatesForFile(filePath)).toEqual([]);
-    const inputs = read.calls.allArgs().map(([input]) => String(input));
-    expect(inputs).not.toContain(candidate);
-    expect(inputs).not.toContain(recorder);
+    const read = t.mock.method(fs, "readFileSync");
+    assert.deepEqual(main.findRootCandidatesForFile(filePath), []);
+    const inputs = read.mock.calls.map((call) => call.arguments).map(([input]) => String(input));
+    assert.ok(!inputs.includes(candidate));
+    assert.ok(!inputs.includes(recorder));
   });
 
-  it("does not read a suspended included source while inspecting another candidate", async () => {
+  it("does not read a suspended included source while inspecting another candidate", async (t) => {
     const candidate = createFixture("root.tex", "\\documentclass{article}\n\\input{bridge}");
     const included = createFixture("bridge.tex", "\\input{source}");
     await suspend(included);
-    const read = spyOn(fs, "readFileSync").and.callThrough();
-    expect(main.findRootCandidatesForFile(filePath)).toEqual([]);
-    const inputs = read.calls.allArgs().map(([input]) => String(input));
-    expect(inputs).toContain(candidate);
-    expect(inputs).not.toContain(included);
+    const read = t.mock.method(fs, "readFileSync");
+    assert.deepEqual(main.findRootCandidatesForFile(filePath), []);
+    const inputs = read.mock.calls.map((call) => call.arguments).map(([input]) => String(input));
+    assert.ok(inputs.includes(candidate));
+    assert.ok(!inputs.includes(included));
   });
 });

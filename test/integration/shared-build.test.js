@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -6,8 +8,7 @@ const { EventEmitter } = require("node:events");
 
 describe("LaTeX compilation through the shared Tasks service", () => {
   let main, service, directory, source, children, spawn, editors, previousPaths;
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     previousPaths = lumine.project.getPaths();
     const language = await lumine.packages.activatePackage("language-text");
     await language.resourceLoadPromise;
@@ -20,7 +21,7 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     source = path.join(directory, "document.tex");
     fs.writeFileSync(source, "% !TEX program = xelatex\n\\documentclass{article}\n");
     const stat = fs.promises.stat;
-    spyOn(fs.promises, "stat").and.callFake((filePath, ...args) => {
+    t.mock.method(fs.promises, "stat", (filePath, ...args) => {
       if (
         typeof filePath === "string" &&
         /^\.?latexmk(?:rc|\.conf)?$/i.test(path.basename(filePath)) &&
@@ -35,12 +36,12 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     children = [];
     editors = [];
     const nativeSpawn = childProcess.spawn;
-    spawn = spyOn(childProcess, "spawn").and.callFake((command, ...args) => {
+    spawn = t.mock.method(childProcess, "spawn", (command, ...args) => {
       if (command !== "latexmk") return nativeSpawn.call(childProcess, command, ...args);
       const child = new EventEmitter();
       child.stdout = new EventEmitter();
       child.stderr = new EventEmitter();
-      child.kill = jasmine.createSpy("stop compiler").and.callFake((signal) => {
+      child.kill = t.mock.fn((signal) => {
         child.emit("close", null, signal);
       });
       children.push(child);
@@ -49,10 +50,7 @@ describe("LaTeX compilation through the shared Tasks service", () => {
   });
 
   function latestCompilerCall() {
-    return spawn.calls
-      .all()
-      .filter((call) => call.args[0] === "latexmk")
-      .at(-1);
+    return spawn.mock.calls.filter((call) => call.arguments[0] === "latexmk").at(-1);
   }
   function waitForCompilers(count = 1) {
     return conditionPromise(() => children.length === count, "LaTeX compiler launch");
@@ -78,13 +76,13 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     );
     const job = main.providePdfBuildProvider().build(source);
     await waitForCompilers();
-    expect(children.length).toBe(1);
-    expect(latestCompilerCall().args[0]).toBe("latexmk");
-    expect(latestCompilerCall().args[1]).toContain("-xelatex");
-    expect(latestCompilerCall().args[1].at(-1)).toBe("document.tex");
-    expect(job.plan.exclusiveOutput).toBe(source.replace(/\.tex$/, ""));
-    expect(job.plan.traceProcess).toBe(false);
-    expect(starts).toEqual([
+    assert.equal(children.length, 1);
+    assert.equal(latestCompilerCall().arguments[0], "latexmk");
+    assert.ok(latestCompilerCall().arguments[1].includes("-xelatex"));
+    assert.equal(latestCompilerCall().arguments[1].at(-1), "document.tex");
+    assert.equal(job.plan.exclusiveOutput, source.replace(/\.tex$/, ""));
+    assert.equal(job.plan.traceProcess, false);
+    assert.deepEqual(starts, [
       [{ path: source.replace(/\.tex$/, ".pdf"), kind: "pdf", sourcePath: source }],
     ]);
     fs.writeFileSync(
@@ -94,54 +92,66 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     children[0].stdout.emit("data", Buffer.from("latexmk output\n"));
     children[0].emit("close", 0, null);
     await job.completion;
-    expect(job.state).toBe("passed");
-    expect(job.stdout).toBe("latexmk output\n");
-    expect(
+    assert.equal(job.state, "passed");
+    assert.equal(job.stdout, "latexmk output\n");
+    assert.equal(
       service.getMessages({ providerId: "latex-tools", filePath: source })[0].location
         .position[0][0],
-    ).toBe(2);
-    expect(main.getBuildState(source).status).toBe("success");
+      2,
+    );
+    assert.equal(main.getBuildState(source).status, "success");
     lease.dispose();
   });
 
-  it("publishes and runs the PDF action for a successful retained execution", async () => {
+  it("publishes and runs the PDF action for a successful retained execution", async (t) => {
     const job = main.runCompilation(source);
     await waitForCompilers();
     const pdf = source.replace(/\.tex$/, ".pdf");
     fs.writeFileSync(pdf, "%PDF-1.7\nOwned compiled output\n");
     children[0].emit("close", 0, null);
     await job.completion;
-    expect(service.getActions(job).map(({ id, label }) => ({ id, label }))).toEqual([
-      { id: "open-pdf", label: "Open PDF" },
-    ]);
-    const open = spyOn(lumine.workspace, "open").and.resolveTo({});
+    assert.deepEqual(
+      service.getActions(job).map(({ id, label }) => ({ id, label })),
+      [{ id: "open-pdf", label: "Open PDF" }],
+    );
+    const open = t.mock.method(
+      lumine.workspace,
+      "open",
+      (
+        (value) => () =>
+          Promise.resolve(value)
+      )({}),
+    );
 
-    expect(await service.runAction(job, "open-pdf")).toBeTrue();
+    assert.equal(await service.runAction(job, "open-pdf"), true);
 
-    expect(open.calls.mostRecent().args[0]).toBe(pdf);
-    expect(service.getArtifactTarget(pdf)).toEqual({ providerId: "latex-tools", filePath: source });
+    assert.equal(open.mock.calls.at(-1).arguments[0], pdf);
+    assert.deepEqual(service.getArtifactTarget(pdf), {
+      providerId: "latex-tools",
+      filePath: source,
+    });
   });
 
   for (const [code, state] of [
     [0, "passed"],
     [12, "failed"],
   ]) {
-    it(`keeps ${state} command compilation in the background`, async () => {
-      jasmine.attachToDOM(lumine.workspace.getElement());
+    it(`keeps ${state} command compilation in the background`, async (t) => {
+      globalThis.attachToDOM(lumine.workspace.getElement());
       const build = (await lumine.packages.activatePackage("tasks")).mainModule;
-      const ensurePanel = spyOn(build, "ensurePanel").and.callThrough();
+      const ensurePanel = t.mock.method(build, "ensurePanel");
       const editor = await lumine.workspace.open(source);
       editors.push(editor);
-      expect(build.panel).toBeNull();
-      expect(build.isTasksPanelVisible()).toBeFalse();
-      expect(lumine.commands.canDispatch(editor.getElement(), "latex-tools:compile")).toBeTrue();
+      assert.equal(build.panel, null);
+      assert.equal(build.isTasksPanelVisible(), false);
+      assert.equal(lumine.commands.canDispatch(editor.getElement(), "latex-tools:compile"), true);
 
       await lumine.commands.dispatch(editor.getElement(), "latex-tools:compile");
       const job = service.getJob({ providerId: "latex-tools", filePath: source });
-      expect(job).toBeTruthy();
+      assert.ok(job);
       await waitForCompilers();
-      expect(job.state).toBe("running");
-      expect(ensurePanel).not.toHaveBeenCalled();
+      assert.equal(job.state, "running");
+      assert.equal(ensurePanel.mock.callCount(), 0);
       fs.writeFileSync(
         source.replace(/\.tex$/, ".log"),
         code
@@ -152,15 +162,15 @@ describe("LaTeX compilation through the shared Tasks service", () => {
       children[0].emit("close", code, null);
       await job.completion;
 
-      expect(job.state).toBe(state);
-      expect(job.stdout).toBe("command compilation output\n");
-      expect(service.getJobs({ providerId: "latex-tools" })).toContain(job);
-      expect(ensurePanel).not.toHaveBeenCalled();
-      expect(build.panel).toBeNull();
-      expect(build.isTasksPanelVisible()).toBeFalse();
-      expect(build.statusNewIndicator.hidden).toBeFalse();
-      expect(build.statusElement.dataset.new).toBe("1");
-      expect(build.statusElement.dataset.state).toBe(state);
+      assert.equal(job.state, state);
+      assert.equal(job.stdout, "command compilation output\n");
+      assert.ok(service.getJobs({ providerId: "latex-tools" }).includes(job));
+      assert.equal(ensurePanel.mock.callCount(), 0);
+      assert.equal(build.panel, null);
+      assert.equal(build.isTasksPanelVisible(), false);
+      assert.equal(build.statusNewIndicator.hidden, false);
+      assert.equal(build.statusElement.dataset.new, "1");
+      assert.equal(build.statusElement.dataset.state, state);
     });
   }
 
@@ -172,11 +182,11 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     fs.writeFileSync(child, "% !TEX root = document.tex\nChapter\n");
     fs.writeFileSync(other, "\\documentclass{article}\n");
     const rootJob = service.run({ providerId: "latex-tools", filePath: child, reason: "manual" });
-    expect(main.runCompilation(source)).toBe(rootJob);
+    assert.equal(main.runCompilation(source), rootJob);
     const otherJob = main.runCompilation(other);
     await waitForCompilers(2);
-    expect(children.length).toBe(2);
-    expect(service.getJobs({ providerId: "latex-tools", activeOnly: true }).length).toBe(2);
+    assert.equal(children.length, 2);
+    assert.equal(service.getJobs({ providerId: "latex-tools", activeOnly: true }).length, 2);
     children[0].emit("close", 0, null);
     children[1].emit("close", 0, null);
     await Promise.all([rootJob.completion, otherJob.completion]);
@@ -190,8 +200,8 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     await waitForCompilers();
     const second = main.runCompilation(other);
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(second.state).toBe("preparing");
-    expect(children.length).toBe(1);
+    assert.equal(second.state, "preparing");
+    assert.equal(children.length, 1);
     children[0].emit("close", 0, null);
     await first.completion;
     await waitForCompilers(2);
@@ -215,8 +225,8 @@ describe("LaTeX compilation through the shared Tasks service", () => {
       const job = main.runCompilation(source);
       try {
         await new Promise((resolve) => setTimeout(resolve, 200));
-        expect(job.state).toBe("preparing");
-        expect(children.length).toBe(0);
+        assert.equal(job.state, "preparing");
+        assert.ok(children.length === 0);
       } finally {
         finishWriting();
         await other;
@@ -251,16 +261,16 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     const first = main.runCompilation(source);
     await waitForCompilers();
     const target = build.targets.find((candidate) => candidate.name === "Configured LaTeX");
-    expect(target).toBeDefined();
+    assert.notEqual(target, undefined);
     if (!target) return;
     const second = await build.runTarget(target);
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(second.state).toBe("preparing");
-    expect(children.length).toBe(1);
+    assert.equal(second.state, "preparing");
+    assert.equal(children.length, 1);
     children[0].emit("close", 0, null);
     await first.completion;
     await waitForCompilers(2);
-    expect(latestCompilerCall().args[2].cwd).toBe(independent);
+    assert.equal(latestCompilerCall().arguments[2].cwd, independent);
     children[1].emit("close", 0, null);
     await second.completion;
   });
@@ -275,8 +285,8 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     for (const output of [aux, rendered, delivery]) fs.mkdirSync(output);
     const job = main.runCompilation(source);
     await waitForCompilers();
-    expect(job.artifacts).toEqual([]);
-    expect(latestCompilerCall().args[1]).toContain("$aux_out_dir_report = 1;");
+    assert.deepEqual(job.artifacts, []);
+    assert.ok(latestCompilerCall().arguments[1].includes("$aux_out_dir_report = 1;"));
     const pdf = path.join(delivery, "published report.pdf");
     fs.writeFileSync(pdf, "%PDF redirected delivery\n");
     fs.writeFileSync(path.join(aux, "published report.aux"), "compiler output\n");
@@ -304,13 +314,16 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     );
     children[0].emit("close", 0, null);
     await job.completion;
-    expect(job.artifacts).toEqual([{ path: pdf, kind: "pdf", sourcePath: source }]);
-    expect(main.getPdfPathForFile(source)).toBe(pdf);
-    expect(service.getActions(job).map(({ id }) => id)).toEqual(["open-pdf"]);
+    assert.deepEqual(job.artifacts, [{ path: pdf, kind: "pdf", sourcePath: source }]);
+    assert.equal(main.getPdfPathForFile(source), pdf);
+    assert.deepEqual(
+      service.getActions(job).map(({ id }) => id),
+      ["open-pdf"],
+    );
     main.cleanFile(source);
-    expect(fs.existsSync(path.join(aux, "published report.aux"))).toBeFalse();
-    expect(fs.existsSync(path.join(aux, "unrelated.aux"))).toBeTrue();
-    expect(fs.existsSync(previousPdf)).toBeTrue();
+    assert.equal(fs.existsSync(path.join(aux, "published report.aux")), false);
+    assert.equal(fs.existsSync(path.join(aux, "unrelated.aux")), true);
+    assert.equal(fs.existsSync(previousPdf), true);
   });
 
   it("does not offer a stale default PDF when a redirected build cannot verify its output", async () => {
@@ -320,9 +333,9 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     await waitForCompilers();
     children[0].emit("close", 0, null);
     await job.completion;
-    expect(job.artifacts).toEqual([]);
-    expect(main.getPdfPathForFile(source)).toBeNull();
-    expect(service.getActions(job)).toEqual([]);
+    assert.deepEqual(job.artifacts, []);
+    assert.equal(main.getPdfPathForFile(source), null);
+    assert.deepEqual(service.getActions(job), []);
   });
 
   it("saves the selected chapter before resolving its changed root from the Tasks target picker", async () => {
@@ -347,7 +360,7 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     lumine.config.set("tasks.saveOnBuild", true);
     await build.refreshTargets();
     const target = build.targets.find((candidate) => candidate.providerId === "latex-tools");
-    expect(target?.filePath).toBe(childPath);
+    assert.equal(target?.filePath, childPath);
     if (!target) return;
     let startedLease;
     const started = new Promise((resolve) => {
@@ -359,12 +372,12 @@ describe("LaTeX compilation through the shared Tasks service", () => {
       const job = await build.runTarget(target);
       await started;
       await waitForCompilers();
-      expect(job.filePath).toBe(rootPath);
-      expect(fs.readFileSync(childPath, "utf8")).toBe(childText);
-      expect(fs.readFileSync(rootPath, "utf8")).toBe(rootText);
-      expect(fs.readFileSync(unrelatedPath, "utf8")).toBe("Old unrelated content\n");
-      expect(latestCompilerCall().args[1]).toContain("-lualatex");
-      expect(latestCompilerCall().args[1].at(-1)).toBe("new-root.tex");
+      assert.equal(job.filePath, rootPath);
+      assert.equal(fs.readFileSync(childPath, "utf8"), childText);
+      assert.equal(fs.readFileSync(rootPath, "utf8"), rootText);
+      assert.equal(fs.readFileSync(unrelatedPath, "utf8"), "Old unrelated content\n");
+      assert.ok(latestCompilerCall().arguments[1].includes("-lualatex"));
+      assert.equal(latestCompilerCall().arguments[1].at(-1), "new-root.tex");
       children[0].emit("close", 0, null);
       await job.completion;
     } finally {
@@ -376,15 +389,16 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     main.setCompileOnSaveForFile(source, true);
     const job = main.runCompilation(source);
     await waitForCompilers();
-    expect(children.length).toBe(1);
+    assert.equal(children.length, 1);
     await lumine.packages.deactivatePackage("latex-tools");
     await job.completion;
-    expect(job.state).toBe("cancelled");
-    expect(children[0].kill).toHaveBeenCalled();
-    expect(service.getObserved({ providerId: "latex-tools" })).toEqual([]);
-    expect(
+    assert.equal(job.state, "cancelled");
+    assert.ok(children[0].kill.mock.callCount() > 0);
+    assert.deepEqual(service.getObserved({ providerId: "latex-tools" }), []);
+    assert.equal(
       service.run({ providerId: "latex-tools", filePath: source, reason: "manual" }),
-    ).toBeNull();
+      null,
+    );
   });
 
   it("cleans successful builds and retains recorder dependencies only for the unchanged source", async () => {
@@ -393,7 +407,7 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     main.setCompileOnSaveForFile(source, true);
     const job = main.runCompilation(source);
     await waitForCompilers();
-    expect(latestCompilerCall().args[1]).not.toContain("-c");
+    assert.ok(!latestCompilerCall().arguments[1].includes("-c"));
     const bibliography = path.join(directory, "references.bib");
     const figure = path.join(directory, "figure.pdf");
     const output = source.replace(/\.tex$/, ".pdf");
@@ -407,20 +421,20 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     fs.writeFileSync(recorder, `INPUT ${bibliography}\nINPUT ${figure}\nINPUT ${auxiliary}\n`);
     children[0].emit("close", 0, null);
     await job.completion;
-    expect(job.state).toBe("passed");
-    expect(job.diagnostics[0].severity).toBe("warning");
-    expect(job.diagnostics[0].location.position[0][0]).toBe(2);
-    expect(job.diagnostics[0].reference).toBeUndefined();
+    assert.equal(job.state, "passed");
+    assert.equal(job.diagnostics[0].severity, "warning");
+    assert.equal(job.diagnostics[0].location.position[0][0], 2);
+    assert.equal(job.diagnostics[0].reference, undefined);
     for (const file of [source, output, sync, bibliography, figure])
-      expect(fs.existsSync(file)).toBe(true);
-    for (const file of [auxiliary, log, recorder]) expect(fs.existsSync(file)).toBe(false);
-    expect(main.getDiagnosticPaths(source)).toContain(bibliography);
-    expect(main.getDiagnosticPaths(source)).toContain(figure);
-    expect(main.getDiagnosticPaths(source)).not.toContain(auxiliary);
+      assert.equal(fs.existsSync(file), true);
+    for (const file of [auxiliary, log, recorder]) assert.equal(fs.existsSync(file), false);
+    assert.ok(main.getDiagnosticPaths(source).includes(bibliography));
+    assert.ok(main.getDiagnosticPaths(source).includes(figure));
+    assert.ok(!main.getDiagnosticPaths(source).includes(auxiliary));
     const chapter = path.join(directory, "new-chapter.tex");
     fs.unlinkSync(source);
     fs.writeFileSync(source, "\\documentclass{article}\n\\input{new-chapter}\n");
-    expect(main.getDiagnosticPaths(source)).toEqual([source, chapter]);
+    assert.deepEqual(main.getDiagnosticPaths(source), [source, chapter]);
   });
 
   it("retains a failed build's log and auxiliary files for investigation", async () => {
@@ -433,10 +447,10 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     fs.writeFileSync(auxiliary, "owned auxiliary");
     children[0].emit("close", 12, null);
     await job.completion;
-    expect(job.state).toBe("failed");
-    expect(job.diagnostics[0].excerpt).toBe("Undefined control sequence.");
-    expect(fs.existsSync(log)).toBe(true);
-    expect(fs.existsSync(auxiliary)).toBe(true);
+    assert.equal(job.state, "failed");
+    assert.equal(job.diagnostics[0].excerpt, "Undefined control sequence.");
+    assert.equal(fs.existsSync(log), true);
+    assert.equal(fs.existsSync(auxiliary), true);
   });
 
   it("restricts automatic wildcard and extension cleanup to the compiled document", async () => {
@@ -455,10 +469,10 @@ describe("LaTeX compilation through the shared Tasks service", () => {
       fs.writeFileSync(file, "owned fixture");
     children[0].emit("close", 0, null);
     await job.completion;
-    expect(job.state).toBe("passed");
-    expect(fs.existsSync(owned)).toBe(false);
+    assert.equal(job.state, "passed");
+    assert.equal(fs.existsSync(owned), false);
     for (const file of [other, siblingSource, siblingAux, siblingLog])
-      expect(fs.existsSync(file)).toBe(true);
+      assert.equal(fs.existsSync(file), true);
   });
 
   it("reports a launcher failure instead of errors from an earlier compilation", async () => {
@@ -470,11 +484,12 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     children[0].emit("error", new Error("Unable to launch this compiler"));
     children[0].emit("close", null, null);
     await job.completion;
-    expect(job.state).toBe("failed");
-    expect(job.diagnostics.map((message) => message.excerpt)).toEqual([
-      "Unable to launch this compiler",
-    ]);
-    expect(fs.readFileSync(log, "utf8")).toBe(oldLog);
+    assert.equal(job.state, "failed");
+    assert.deepEqual(
+      job.diagnostics.map((message) => message.excerpt),
+      ["Unable to launch this compiler"],
+    );
+    assert.equal(fs.readFileSync(log, "utf8"), oldLog);
   });
 
   it("does not reuse an unchanged old log when latexmk fails before writing a new one", async () => {
@@ -484,8 +499,11 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     await waitForCompilers();
     children[0].emit("close", 12, null);
     await job.completion;
-    expect(job.diagnostics.map((message) => message.excerpt)).toEqual(["Failure in making files"]);
-    expect(fs.existsSync(log)).toBe(true);
+    assert.deepEqual(
+      job.diagnostics.map((message) => message.excerpt),
+      ["Failure in making files"],
+    );
+    assert.equal(fs.existsSync(log), true);
   });
 
   it("preserves warnings when successful latexmk has nothing to rebuild", async () => {
@@ -496,8 +514,11 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     children[0].stdout.emit("data", Buffer.from("Latexmk: Nothing to do for 'document.tex'.\n"));
     children[0].emit("close", 0, null);
     await job.completion;
-    expect(job.state).toBe("passed");
-    expect(job.diagnostics.map((message) => message.severity)).toEqual(["warning"]);
+    assert.equal(job.state, "passed");
+    assert.deepEqual(
+      job.diagnostics.map((message) => message.severity),
+      ["warning"],
+    );
   });
 
   it("does not present an unchanged failed log as a successful no-op result", async () => {
@@ -507,8 +528,8 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     await waitForCompilers();
     children[0].emit("close", 0, null);
     await job.completion;
-    expect(job.state).toBe("passed");
-    expect(job.diagnostics).toEqual([]);
+    assert.equal(job.state, "passed");
+    assert.deepEqual(job.diagnostics, []);
   });
 
   it("does not mistake a copied old log's recent metadata for a fresh TeX result", async () => {
@@ -520,8 +541,8 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     await waitForCompilers();
     children[0].emit("close", 0, null);
     await job.completion;
-    expect(job.state).toBe("passed");
-    expect(job.diagnostics).toEqual([]);
+    assert.equal(job.state, "passed");
+    assert.deepEqual(job.diagnostics, []);
   });
 
   it("rejects an unchanged log after its source is recreated with the original mtime", async () => {
@@ -538,9 +559,9 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     await waitForCompilers();
     children[0].emit("close", 0, null);
     await job.completion;
-    expect(job.state).toBe("passed");
-    expect(job.diagnostics).toEqual([]);
-    expect(fs.existsSync(log)).toBe(true);
+    assert.equal(job.state, "passed");
+    assert.deepEqual(job.diagnostics, []);
+    assert.equal(fs.existsSync(log), true);
   });
 
   it("rejects an unchanged log when a chapter has changed since that log was written", async () => {
@@ -555,7 +576,7 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     await waitForCompilers();
     children[0].emit("close", 0, null);
     await job.completion;
-    expect(job.diagnostics).toEqual([]);
+    assert.deepEqual(job.diagnostics, []);
   });
 
   it("accepts a freshly rewritten failure log even when its text has not changed", async () => {
@@ -568,33 +589,55 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     fs.writeFileSync(log, text);
     children[0].emit("close", 12, null);
     await job.completion;
-    expect(job.diagnostics.map((message) => message.excerpt)).toEqual([
-      "Undefined control sequence.",
-    ]);
+    assert.deepEqual(
+      job.diagnostics.map((message) => message.excerpt),
+      ["Undefined control sequence."],
+    );
   });
 
   for (const kind of ["source", "pdf"]) {
-    it(`cancels a pending ${kind} cleanup when its package generation retires`, async () => {
+    it(`cancels a pending ${kind} cleanup when its package generation retires`, async (t) => {
       let finish;
       const job = {
         state: "running",
-        stop: jasmine.createSpy("stop"),
+        stop: t.mock.fn(),
         completion: new Promise((resolve) => {
           finish = resolve;
         }),
       };
-      spyOn(service, "getJob").and.returnValue(job);
-      spyOn(main, "commandEditor").and.returnValue({ getPath: () => source });
-      spyOn(main, "commandDocument").and.returnValue({ filePath: source, pdf: kind === "pdf" });
-      spyOn(main, "getRootFilePath").and.returnValue(source);
-      const clean = spyOn(main, "cleanFile");
+      t.mock.method(service, "getJob", () => job);
+      t.mock.method(
+        main,
+        "commandEditor",
+        (
+          (value) => () =>
+            value
+        )({ getPath: () => source }),
+      );
+      t.mock.method(
+        main,
+        "commandDocument",
+        (
+          (value) => () =>
+            value
+        )({ filePath: source, pdf: kind === "pdf" }),
+      );
+      t.mock.method(
+        main,
+        "getRootFilePath",
+        (
+          (value) => () =>
+            value
+        )(source),
+      );
+      const clean = t.mock.method(main, "cleanFile", () => {});
       const cleaning = main.killAndClean();
-      expect(job.stop).toHaveBeenCalled();
+      assert.ok(job.stop.mock.callCount() > 0);
       await lumine.packages.deactivatePackage("latex-tools");
       main = (await lumine.packages.activatePackage("latex-tools")).mainModule;
       finish();
       await cleaning;
-      expect(clean).not.toHaveBeenCalled();
+      assert.equal(clean.mock.callCount(), 0);
     });
   }
 
@@ -606,7 +649,7 @@ describe("LaTeX compilation through the shared Tasks service", () => {
     const output = source.replace(/\.tex$/, ".pdf");
     fs.writeFileSync(source, "\\documentclass{article}\n\\input{chapter}\n");
     fs.writeFileSync(child, "Chapter\n");
-    expect(main.getDiagnosticPaths(source)).toEqual([source, child]);
+    assert.deepEqual(main.getDiagnosticPaths(source), [source, child]);
     fs.writeFileSync(auxiliary, "generated data");
     fs.writeFileSync(bibliography, "@book{example, title={Example}}\n");
     fs.writeFileSync(figure, "input figure");
@@ -615,10 +658,10 @@ describe("LaTeX compilation through the shared Tasks service", () => {
       source.replace(/\.tex$/, ".fls"),
       `INPUT ${auxiliary}\nINPUT ${bibliography}\nINPUT ${figure}\nINPUT ${output}\n`,
     );
-    expect(main.getDiagnosticPaths(source)).toContain(bibliography);
-    expect(main.getDiagnosticPaths(source)).toContain(figure);
-    expect(main.getDiagnosticPaths(source)).not.toContain(auxiliary);
-    expect(main.getDiagnosticPaths(source)).not.toContain(output);
+    assert.ok(main.getDiagnosticPaths(source).includes(bibliography));
+    assert.ok(main.getDiagnosticPaths(source).includes(figure));
+    assert.ok(!main.getDiagnosticPaths(source).includes(auxiliary));
+    assert.ok(!main.getDiagnosticPaths(source).includes(output));
   });
 
   it("tracks missing explicit and recorder inputs so their creation invalidates a result", () => {
@@ -629,8 +672,8 @@ describe("LaTeX compilation through the shared Tasks service", () => {
       source,
       "\\documentclass{article}\n\\input{missing-chapter}\n\\import{chapters/}{imported}\n",
     );
-    expect(main.getDiagnosticPaths(source)).toEqual([source, child, imported]);
+    assert.deepEqual(main.getDiagnosticPaths(source), [source, child, imported]);
     fs.writeFileSync(source.replace(/\.tex$/, ".fls"), `INPUT ${bibliography}\n`);
-    expect(main.getDiagnosticPaths(source)).toEqual([source, child, imported, bibliography]);
+    assert.deepEqual(main.getDiagnosticPaths(source), [source, child, imported, bibliography]);
   });
 });

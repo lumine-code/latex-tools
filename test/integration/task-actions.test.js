@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const promises = require("node:fs/promises");
 const os = require("node:os");
@@ -7,7 +9,6 @@ const { Disposable } = require("lumine");
 describe("LaTeX execution actions", () => {
   let main, service, taskProvider, directory, source, pdf, previousPaths, leases;
   beforeEach(async () => {
-    jasmine.useRealClock();
     previousPaths = lumine.project.getPaths();
     directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "latex-task-actions-")));
     source = path.join(directory, "document.tex");
@@ -44,7 +45,7 @@ describe("LaTeX execution actions", () => {
       plan: {
         cwd: directory,
         artifacts: [{ path: pdf, kind: "pdf", sourcePath: source }],
-        diagnosticSnapshot: require("../lib/latex-target").snapshotDiagnostics(source),
+        diagnosticSnapshot: require("../../lib/latex-target").snapshotDiagnostics(source),
       },
       ...overrides,
     };
@@ -62,13 +63,13 @@ describe("LaTeX execution actions", () => {
     leases.push(edge);
     return { alternate, edge };
   }
-  async function holdPdfStat() {
+  async function holdPdfStat(t) {
     const nativeStat = promises.stat;
     const stat = await nativeStat(pdf);
     let release, entered;
     const started = new Promise((resolve) => (entered = resolve));
     const pending = new Promise((resolve) => (release = () => resolve(stat)));
-    spyOn(promises, "stat").and.callFake((filePath, ...args) => {
+    t.mock.method(promises, "stat", (filePath, ...args) => {
       if (filePath !== pdf) return nativeStat(filePath, ...args);
       entered();
       return pending;
@@ -77,7 +78,7 @@ describe("LaTeX execution actions", () => {
     return { started, release };
   }
 
-  it("offers an unchanged existing declared PDF and opens its captured custom path and source", async () => {
+  it("offers an unchanged existing declared PDF and opens its captured custom path and source", async (t) => {
     const outputDirectory = path.join(directory, "output");
     fs.mkdirSync(outputDirectory);
     const outputPath = path.join(outputDirectory, "published.pdf");
@@ -86,34 +87,46 @@ describe("LaTeX execution actions", () => {
     const { result, action } = await collected({
       plan: { cwd: directory, artifacts: [{ path: "output/published.pdf", kind: "pdf" }] },
     });
-    expect(action.id).toBe("open-pdf");
-    expect(action.label).toBe("Open PDF");
-    expect(fs.statSync(outputPath).mtimeMs).toBe(before);
-    const association = spyOn(service, "associateArtifact").and.callThrough();
-    const open = spyOn(lumine.workspace, "open").and.callFake(() => {
-      expect(association).toHaveBeenCalledOnceWith(
-        { providerId: "latex-tools", filePath: source },
-        outputPath,
+    assert.equal(action.id, "open-pdf");
+    assert.equal(action.label, "Open PDF");
+    assert.equal(fs.statSync(outputPath).mtimeMs, before);
+    const association = t.mock.method(service, "associateArtifact");
+    const open = t.mock.method(lumine.workspace, "open", () => {
+      assert.deepEqual(
+        association.mock.calls.map((call) => call.arguments),
+        [[{ providerId: "latex-tools", filePath: source }, outputPath]],
       );
       return Promise.resolve({});
     });
-    spyOn(main, "getRootFilePath").and.throwError("The action must not rediscover a root");
-    spyOn(main, "commandDocument").and.throwError("The action must not borrow document focus");
+    t.mock.method(main, "getRootFilePath", () => {
+      throw new Error("The action must not rediscover a root");
+    });
+    t.mock.method(main, "commandDocument", () => {
+      throw new Error("The action must not borrow document focus");
+    });
     const controller = new AbortController();
 
-    expect(await action.run(result.job, controller.signal)).toBeTrue();
+    assert.equal(await action.run(result.job, controller.signal), true);
 
-    expect(open).toHaveBeenCalledOnceWith(outputPath, {
-      searchAllPanes: true,
-      signal: controller.signal,
-    });
+    assert.deepEqual(
+      open.mock.calls.map((call) => call.arguments),
+      [
+        [
+          outputPath,
+          {
+            searchAllPanes: true,
+            signal: controller.signal,
+          },
+        ],
+      ],
+    );
   });
 
   for (const kind of ["missing", "empty", "directory"]) {
     it(`does not offer a ${kind} PDF output`, async () => {
       if (kind === "empty") fs.writeFileSync(pdf, "");
       if (kind === "directory") fs.mkdirSync(pdf);
-      expect((await collected()).output.actions).toEqual([]);
+      assert.deepEqual((await collected()).output.actions, []);
     });
   }
 
@@ -122,7 +135,7 @@ describe("LaTeX execution actions", () => {
     const { output } = await collected({
       plan: { cwd: directory, artifacts: [{ path: "document.png", kind: "png" }] },
     });
-    expect(output.actions).toEqual([]);
+    assert.deepEqual(output.actions, []);
   });
 
   for (const [reason, overrides] of [
@@ -134,80 +147,93 @@ describe("LaTeX execution actions", () => {
   ]) {
     it(`does not offer an old PDF after ${reason}`, async () => {
       fs.writeFileSync(pdf, "previous compiled output");
-      expect((await collected(overrides)).output.actions).toEqual([]);
+      assert.deepEqual((await collected(overrides)).output.actions, []);
     });
   }
 
-  it("declines another execution or a result that is not successful", async () => {
+  it("declines another execution or a result that is not successful", async (t) => {
     fs.writeFileSync(pdf, "compiled output");
     const { result, action } = await collected();
-    const open = spyOn(lumine.workspace, "open");
-    expect(await action.run({ state: "passed" }, new AbortController().signal)).toBeFalse();
+    const open = t.mock.method(lumine.workspace, "open", () => {});
+    assert.equal(await action.run({ state: "passed" }, new AbortController().signal), false);
     result.job.state = "failed";
-    expect(await action.run(result.job, new AbortController().signal)).toBeFalse();
-    expect(open).not.toHaveBeenCalled();
+    assert.equal(await action.run(result.job, new AbortController().signal), false);
+    assert.equal(open.mock.callCount(), 0);
   });
 
-  it("reports a removed or emptied output to Tasks without its own duplicate notification", async () => {
+  it("reports a removed or emptied output to Tasks without its own duplicate notification", async (t) => {
     fs.writeFileSync(pdf, "compiled output");
     const { result, action } = await collected();
-    const open = spyOn(lumine.workspace, "open");
-    const notify = spyOn(lumine.notifications, "addError");
+    const open = t.mock.method(lumine.workspace, "open", () => {});
+    const notify = t.mock.method(lumine.notifications, "addError", () => {});
     fs.unlinkSync(pdf);
-    await expectAsync(action.run(result.job, new AbortController().signal)).toBeRejectedWithError(
-      /Unable to read compiled PDF/,
+    await assert.rejects(
+      action.run(result.job, new AbortController().signal),
+      (error) => error instanceof Error && /Unable to read compiled PDF/.test(error.message),
     );
     fs.writeFileSync(pdf, "");
-    await expectAsync(action.run(result.job, new AbortController().signal)).toBeRejectedWithError(
-      /Compiled PDF is unavailable or empty/,
+    await assert.rejects(
+      action.run(result.job, new AbortController().signal),
+      (error) =>
+        error instanceof Error && /Compiled PDF is unavailable or empty/.test(error.message),
     );
-    expect(open).not.toHaveBeenCalled();
-    expect(notify).not.toHaveBeenCalled();
+    assert.equal(open.mock.callCount(), 0);
+    assert.equal(notify.mock.callCount(), 0);
   });
 
-  it("propagates an opener failure with the output path and no duplicate notification", async () => {
+  it("propagates an opener failure with the output path and no duplicate notification", async (t) => {
     fs.writeFileSync(pdf, "compiled output");
     const { result, action } = await collected();
-    spyOn(lumine.workspace, "open").and.rejectWith(new Error("Owned opener failure"));
-    const notify = spyOn(lumine.notifications, "addError");
-    await expectAsync(action.run(result.job, new AbortController().signal)).toBeRejectedWithError(
-      /Unable to open compiled PDF.*Owned opener failure/,
+    t.mock.method(
+      lumine.workspace,
+      "open",
+      (
+        (error) => () =>
+          Promise.reject(error)
+      )(new Error("Owned opener failure")),
     );
-    expect(notify).not.toHaveBeenCalled();
+    const notify = t.mock.method(lumine.notifications, "addError", () => {});
+    await assert.rejects(
+      action.run(result.job, new AbortController().signal),
+      (error) =>
+        error instanceof Error &&
+        /Unable to open compiled PDF.*Owned opener failure/.test(error.message),
+    );
+    assert.equal(notify.mock.callCount(), 0);
   });
 
-  it("honors cancellation while collecting the PDF action", async () => {
+  it("honors cancellation while collecting the PDF action", async (t) => {
     fs.writeFileSync(pdf, "compiled output");
-    const held = await holdPdfStat();
+    const held = await holdPdfStat(t);
     const controller = new AbortController();
     const collecting = taskProvider.collectResult(execution(), controller.signal);
     await held.started;
     controller.abort();
     held.release();
-    await expectAsync(collecting).toBeRejected();
+    await assert.rejects(collecting);
   });
 
-  it("honors the action lifetime while its file is being checked", async () => {
+  it("honors the action lifetime while its file is being checked", async (t) => {
     fs.writeFileSync(pdf, "compiled output");
     const { result, action } = await collected();
-    const held = await holdPdfStat();
+    const held = await holdPdfStat(t);
     const controller = new AbortController();
-    const open = spyOn(lumine.workspace, "open");
+    const open = t.mock.method(lumine.workspace, "open", () => {});
     const running = action.run(result.job, controller.signal);
     await held.started;
     controller.abort();
     held.release();
-    await expectAsync(running).toBeRejected();
-    expect(await action.run(result.job, controller.signal)).toBeFalse();
-    expect(open).not.toHaveBeenCalled();
+    await assert.rejects(running);
+    assert.equal(await action.run(result.job, controller.signal), false);
+    assert.equal(open.mock.callCount(), 0);
   });
 
   for (const withdrawal of ["provider", "backend"]) {
-    it(`keeps a pending action inert after its ${withdrawal} retires`, async () => {
+    it(`keeps a pending action inert after its ${withdrawal} retires`, async (t) => {
       fs.writeFileSync(pdf, "compiled output");
       const { result, action } = await collected();
-      const held = await holdPdfStat();
-      const open = spyOn(lumine.workspace, "open");
+      const held = await holdPdfStat(t);
+      const open = t.mock.method(lumine.workspace, "open", () => {});
       const running = action.run(result.job, new AbortController().signal);
       await held.started;
       if (withdrawal === "provider") {
@@ -217,61 +243,75 @@ describe("LaTeX execution actions", () => {
         await lumine.packages.deactivatePackage("tasks");
       }
       held.release();
-      expect(await running).toBeFalse();
-      expect(open).not.toHaveBeenCalled();
+      assert.equal(await running, false);
+      assert.equal(open.mock.callCount(), 0);
     });
   }
 
-  it("checks cancellation again after associating the artifact and before opening it", async () => {
+  it("checks cancellation again after associating the artifact and before opening it", async (t) => {
     fs.writeFileSync(pdf, "compiled output");
     const { result, action } = await collected();
     const controller = new AbortController();
-    spyOn(service, "associateArtifact").and.callFake(() => controller.abort());
-    const open = spyOn(lumine.workspace, "open");
-    await expectAsync(action.run(result.job, controller.signal)).toBeRejected();
-    expect(open).not.toHaveBeenCalled();
+    t.mock.method(service, "associateArtifact", () => controller.abort());
+    const open = t.mock.method(lumine.workspace, "open", () => {});
+    await assert.rejects(action.run(result.job, controller.signal));
+    assert.equal(open.mock.callCount(), 0);
   });
 
-  it("retains the originating task service when another backend becomes preferred during collection", async () => {
+  it("retains the originating task service when another backend becomes preferred during collection", async (t) => {
     fs.writeFileSync(pdf, "compiled output");
-    const held = await holdPdfStat();
+    const held = await holdPdfStat(t);
     const result = execution();
     const collecting = taskProvider.collectResult(result, new AbortController().signal);
     await held.started;
     const { alternate } = anotherService();
-    expect(main.buildService).toBe(alternate);
+    assert.equal(main.buildService, alternate);
     held.release();
     const { actions } = await collecting;
     result.job.state = "passed";
-    const originalAssociation = spyOn(service, "associateArtifact").and.callThrough();
-    const otherAssociation = spyOn(alternate, "associateArtifact").and.callThrough();
-    const open = spyOn(lumine.workspace, "open").and.resolveTo({});
-
-    expect(await actions[0].run(result.job, new AbortController().signal)).toBeTrue();
-
-    expect(originalAssociation).toHaveBeenCalledOnceWith(
-      { providerId: "latex-tools", filePath: source },
-      pdf,
+    const originalAssociation = t.mock.method(service, "associateArtifact");
+    const otherAssociation = t.mock.method(alternate, "associateArtifact");
+    const open = t.mock.method(
+      lumine.workspace,
+      "open",
+      (
+        (value) => () =>
+          Promise.resolve(value)
+      )({}),
     );
-    expect(otherAssociation).not.toHaveBeenCalled();
-    expect(open).toHaveBeenCalledTimes(1);
+
+    assert.equal(await actions[0].run(result.job, new AbortController().signal), true);
+
+    assert.deepEqual(
+      originalAssociation.mock.calls.map((call) => call.arguments),
+      [[{ providerId: "latex-tools", filePath: source }, pdf]],
+    );
+    assert.equal(otherAssociation.mock.callCount(), 0);
+    assert.equal(open.mock.callCount(), 1);
   });
 
-  it("keeps an action available until the last edge for its originating service leaves", async () => {
+  it("keeps an action available until the last edge for its originating service leaves", async (t) => {
     fs.writeFileSync(pdf, "compiled output");
     const { alternate, edge } = anotherService();
     const second = main.consumeTasks(alternate);
     leases.push(second);
     const alternateProvider = alternate.providers.get("latex-tools").provider;
     const { result, action } = await collected(undefined, alternateProvider);
-    const open = spyOn(lumine.workspace, "open").and.resolveTo({});
+    const open = t.mock.method(
+      lumine.workspace,
+      "open",
+      (
+        (value) => () =>
+          Promise.resolve(value)
+      )({}),
+    );
     edge.dispose();
 
-    expect(await action.run(result.job, new AbortController().signal)).toBeTrue();
+    assert.equal(await action.run(result.job, new AbortController().signal), true);
 
     second.dispose();
-    expect(main.buildService).toBe(service);
-    expect(await action.run(result.job, new AbortController().signal)).toBeFalse();
-    expect(open).toHaveBeenCalledTimes(1);
+    assert.equal(main.buildService, service);
+    assert.equal(await action.run(result.job, new AbortController().signal), false);
+    assert.equal(open.mock.callCount(), 1);
   });
 });

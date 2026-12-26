@@ -32,9 +32,9 @@ jobs:
         run: npm run format:check
 
   integration:
-    # Run the Jasmine spec suite inside a real Lumine build; the specs exercise
+    # Run the integration tests inside a real Lumine build; the tests exercise
     # the editor runtime (text editors, modal panels, and command dispatch).
-    name: Lumine integration specs on ${{ matrix.os }}
+    name: Lumine integration tests on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -42,7 +42,6 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     timeout-minutes: 60
     env:
-      LUMINE_JASMINE_REPORTER: list
       LUMINE_HOME: ${{ github.workspace }}/latex-tools-spec-home
       HOME: ${{ github.workspace }}/latex-tools-spec-home
       USERPROFILE: ${{ github.workspace }}/latex-tools-spec-home
@@ -104,11 +103,11 @@ jobs:
         working-directory: lumine
         shell: bash
         run: node script/install-spec-packages.js --package ../latex-tools --home "$LUMINE_HOME" --github-env "$GITHUB_ENV"
-      - name: Run the Jasmine spec suite
+      - name: Run the integration tests
         working-directory: lumine
         timeout-minutes: 20
         shell: bash
         run: |
           prefix=""
           if [ "$RUNNER_OS" = "Linux" ]; then prefix="xvfb-run --auto-servernum"; fi
-          $prefix npm start -- --test ../latex-tools/spec
+          $prefix node script/test-renderer.js ../latex-tools/test/integration
