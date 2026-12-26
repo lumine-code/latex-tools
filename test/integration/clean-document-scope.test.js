@@ -98,23 +98,20 @@ describe("LaTeX document cleanup scope", () => {
 
     await clean();
 
-    assert.deepEqual(
-      unlink.mock.calls.map((call) => call.arguments),
-      [[path.join(directory, "first.bcf")], [path.join(directory, "first.bcf-SAVE-ERROR")]],
-    );
-    assert.deepEqual(
-      success.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(unlink), [
+      [path.join(directory, "first.bcf")],
+      [path.join(directory, "first.bcf-SAVE-ERROR")],
+    ]);
+    assert.deepEqual(globalThis.callArgs(success), [
       [
-        [
-          "Cleaned 2 auxiliary file(s)",
-          {
-            detail: "first.bcf\nfirst.bcf-SAVE-ERROR",
-            detailCollapsed: true,
-            dismissable: true,
-          },
-        ],
+        "Cleaned 2 auxiliary file(s)",
+        {
+          detail: "first.bcf\nfirst.bcf-SAVE-ERROR",
+          detailCollapsed: true,
+          dismissable: true,
+        },
       ],
-    );
+    ]);
     assert.equal(warning.mock.callCount(), 0);
     for (const extension of ["bcf", "bcf-SAVE-ERROR"]) {
       assert.equal(fs.existsSync(path.join(directory, `first.${extension}`)), false);
@@ -130,10 +127,7 @@ describe("LaTeX document cleanup scope", () => {
 
     await clean();
 
-    assert.deepEqual(
-      unlink.mock.calls.map((call) => call.arguments),
-      [[path.join(directory, "first.bcf")]],
-    );
+    assert.deepEqual(globalThis.callArgs(unlink), [[path.join(directory, "first.bcf")]]);
     assert.equal(warning.mock.callCount(), 0);
     assert.equal(fs.existsSync(editor.getPath()), true);
   });
@@ -151,23 +145,17 @@ describe("LaTeX document cleanup scope", () => {
 
     await clean();
 
-    assert.deepEqual(
-      unlink.mock.calls.map((call) => call.arguments),
-      [[path.join(directory, "first.bcf")]],
-    );
-    assert.deepEqual(
-      warning.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(unlink), [[path.join(directory, "first.bcf")]]);
+    assert.deepEqual(globalThis.callArgs(warning), [
       [
-        [
-          "Failed to delete 1 file(s)",
-          {
-            detail: "first.bcf",
-            detailCollapsed: false,
-            dismissable: true,
-          },
-        ],
+        "Failed to delete 1 file(s)",
+        {
+          detail: "first.bcf",
+          detailCollapsed: false,
+          dismissable: true,
+        },
       ],
-    );
+    ]);
     assert.equal(fs.existsSync(path.join(directory, "first.bcf")), true);
   });
 

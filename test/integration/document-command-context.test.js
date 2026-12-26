@@ -53,10 +53,7 @@ describe("LaTeX document command context", () => {
   });
   it("compiles the PDF's source through the ordinary compile command", async () => {
     await main.compile(pdfEvent());
-    assert.deepEqual(
-      main.runCompilation.mock.calls.map((call) => call.arguments),
-      [[source]],
-    );
+    assert.deepEqual(globalThis.callArgs(main.runCompilation), [[source]]);
   });
 
   it("uses the renamed source in the PDF's window without scanning editors or resolving aliases", async (t) => {
@@ -82,10 +79,7 @@ describe("LaTeX document command context", () => {
       editor,
     );
     main.disableCompileOnSave(copy.id);
-    assert.deepEqual(
-      observe.mock.calls.map((call) => call.arguments),
-      [[renamed, false]],
-    );
+    assert.deepEqual(globalThis.callArgs(observe), [[renamed, false]]);
     assert.equal(scan.mock.callCount(), 0);
     assert.equal(resolve.mock.callCount(), 0);
     t.mock.method(main, "getRootFilePath", () => renamed);
@@ -95,10 +89,7 @@ describe("LaTeX document command context", () => {
     await main.compile({ context });
     assert.equal(copy.save.mock.callCount(), 1);
     assert.equal(editor.save.mock.callCount(), 0);
-    assert.deepEqual(
-      main.runCompilation.mock.calls.map((call) => call.arguments),
-      [[renamed]],
-    );
+    assert.deepEqual(globalThis.callArgs(main.runCompilation), [[renamed]]);
   });
 
   it("looks up each included document by path without walking unrelated editors", (t) => {
@@ -135,10 +126,7 @@ describe("LaTeX document command context", () => {
   it("observes the PDF's source through the shared build service", (t) => {
     const observe = t.mock.method(main, "setCompileOnSaveForFile", () => true);
     main.toggleCompileOnSave(pdfEvent());
-    assert.deepEqual(
-      observe.mock.calls.map((call) => call.arguments),
-      [[source, true, source]],
-    );
+    assert.deepEqual(globalThis.callArgs(observe), [[source, true, source]]);
   });
   it("uses the associated source for a renamed PDF even when a sibling TeX file exists", async () => {
     const published = path.join(directory, "published.pdf");
@@ -146,17 +134,11 @@ describe("LaTeX document command context", () => {
     main.buildService.associateArtifact({ providerId: "latex-tools", filePath: source }, published);
     const event = { context: { documentItem: { filePath: published } } };
     await main.compile(event);
-    assert.deepEqual(
-      main.runCompilation.mock.calls.map((call) => call.arguments),
-      [[source]],
-    );
+    assert.deepEqual(globalThis.callArgs(main.runCompilation), [[source]]);
   });
   it("cleans the PDF's source through the ordinary stop-and-clean command", async () => {
     await main.killAndClean(pdfEvent());
-    assert.deepEqual(
-      main.cleanFile.mock.calls.map((call) => call.arguments),
-      [[source]],
-    );
+    assert.deepEqual(globalThis.callArgs(main.cleanFile), [[source]]);
   });
   for (const outcome of ["confirmed stop", "unverified stop", "replacement build"]) {
     it(`handles a ${outcome} before cleaning the PDF's source`, async (t) => {
@@ -185,10 +167,7 @@ describe("LaTeX document command context", () => {
       finish();
       await cleaning;
       if (outcome === "confirmed stop")
-        assert.deepEqual(
-          main.cleanFile.mock.calls.map((call) => call.arguments),
-          [[source]],
-        );
+        assert.deepEqual(globalThis.callArgs(main.cleanFile), [[source]]);
       else assert.equal(main.cleanFile.mock.callCount(), 0);
     });
   }
@@ -205,29 +184,25 @@ describe("LaTeX document command context", () => {
       )({}),
     );
     await main.openDocumentPair(event);
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(open), [
       [
-        [
-          source,
-          {
-            split: "left",
-            pane,
-            searchAllPanes: "window",
-          },
-        ],
+        source,
+        {
+          split: "left",
+          pane,
+          searchAllPanes: "window",
+        },
       ],
-    );
+    ]);
   });
   it("splits a source's PDF into its invoking pane", async () => {
     const pane = lumine.workspace.paneForItem(editor);
     await main.openDocumentPair({
       context: { embeddedEditor: editor, documentItem: editor, documentPane: pane },
     });
-    assert.deepEqual(
-      main._openPdfDirect.mock.calls.map((call) => call.arguments),
-      [[pdf, { split: "right", pane, searchAllPanes: "window" }, source]],
-    );
+    assert.deepEqual(globalThis.callArgs(main._openPdfDirect), [
+      [pdf, { split: "right", pane, searchAllPanes: "window" }, source],
+    ]);
   });
 
   it("associates an existing PDF with its closed root when opened from a chapter", async (t) => {
@@ -237,10 +212,9 @@ describe("LaTeX document command context", () => {
     const chapterEditor = await lumine.workspace.open(chapter);
     const associate = t.mock.method(main.buildService, "associateArtifact", () => true);
     const open = t.mock.method(lumine.workspace, "open", () => {
-      assert.deepEqual(
-        associate.mock.calls.map((call) => call.arguments),
-        [[{ providerId: "latex-tools", filePath: source }, pdf]],
-      );
+      assert.deepEqual(globalThis.callArgs(associate), [
+        [{ providerId: "latex-tools", filePath: source }, pdf],
+      ]);
       return Promise.resolve({});
     });
     main._openPdfDirect.mock.restore();
@@ -249,10 +223,7 @@ describe("LaTeX document command context", () => {
       assert.deepEqual(main.buildService.getJobs({ providerId: "latex-tools" }), []);
       main.openPdf({ context: { embeddedEditor: chapterEditor, documentItem: chapterEditor } });
       await showing.mock.calls.at(-1).result;
-      assert.deepEqual(
-        open.mock.calls.map((call) => call.arguments),
-        [[pdf, { searchAllPanes: true }]],
-      );
+      assert.deepEqual(globalThis.callArgs(open), [[pdf, { searchAllPanes: true }]]);
     } finally {
       chapterEditor.destroy();
     }
@@ -263,10 +234,7 @@ describe("LaTeX document command context", () => {
     extra.getEditorContainer().getActivePane().activateItem(other, { activatePane: true });
     assert.equal(lumine.workspace.getActiveTextEditor(), other);
     await main.compile({ context: { embeddedEditor: editor, documentItem: editor } });
-    assert.deepEqual(
-      main.runCompilation.mock.calls.map((call) => call.arguments),
-      [[source]],
-    );
+    assert.deepEqual(globalThis.callArgs(main.runCompilation), [[source]]);
   });
   it("uses an embedded document editor from command dispatch", async () => {
     const element = document.createElement("div");
@@ -279,10 +247,7 @@ describe("LaTeX document command context", () => {
     pane.activateItem(item);
     try {
       await lumine.commands.dispatch(element, "latex-tools:compile");
-      assert.deepEqual(
-        main.runCompilation.mock.calls.map((call) => call.arguments),
-        [[source]],
-      );
+      assert.deepEqual(globalThis.callArgs(main.runCompilation), [[source]]);
     } finally {
       await pane.destroyItem(item);
     }

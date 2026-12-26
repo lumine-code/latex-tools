@@ -92,10 +92,9 @@ describe("LaTeX execution actions", () => {
     assert.equal(fs.statSync(outputPath).mtimeMs, before);
     const association = t.mock.method(service, "associateArtifact");
     const open = t.mock.method(lumine.workspace, "open", () => {
-      assert.deepEqual(
-        association.mock.calls.map((call) => call.arguments),
-        [[{ providerId: "latex-tools", filePath: source }, outputPath]],
-      );
+      assert.deepEqual(globalThis.callArgs(association), [
+        [{ providerId: "latex-tools", filePath: source }, outputPath],
+      ]);
       return Promise.resolve({});
     });
     t.mock.method(main, "getRootFilePath", () => {
@@ -108,18 +107,15 @@ describe("LaTeX execution actions", () => {
 
     assert.equal(await action.run(result.job, controller.signal), true);
 
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(open), [
       [
-        [
-          outputPath,
-          {
-            searchAllPanes: true,
-            signal: controller.signal,
-          },
-        ],
+        outputPath,
+        {
+          searchAllPanes: true,
+          signal: controller.signal,
+        },
       ],
-    );
+    ]);
   });
 
   for (const kind of ["missing", "empty", "directory"]) {
@@ -282,10 +278,9 @@ describe("LaTeX execution actions", () => {
 
     assert.equal(await actions[0].run(result.job, new AbortController().signal), true);
 
-    assert.deepEqual(
-      originalAssociation.mock.calls.map((call) => call.arguments),
-      [[{ providerId: "latex-tools", filePath: source }, pdf]],
-    );
+    assert.deepEqual(globalThis.callArgs(originalAssociation), [
+      [{ providerId: "latex-tools", filePath: source }, pdf],
+    ]);
     assert.equal(otherAssociation.mock.callCount(), 0);
     assert.equal(open.mock.callCount(), 1);
   });

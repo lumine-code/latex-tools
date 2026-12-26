@@ -226,7 +226,7 @@ describe("LaTeX compilation through the shared Tasks service", () => {
       try {
         await new Promise((resolve) => setTimeout(resolve, 200));
         assert.equal(job.state, "preparing");
-        assert.ok(children.length === 0);
+        assert.equal(children.length, 0);
       } finally {
         finishWriting();
         await other;

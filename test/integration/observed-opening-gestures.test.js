@@ -223,26 +223,17 @@ describe("latex-tools observed file opening gestures", () => {
     const options = { path: selectedPath, pane: host.window.getEditorContainer().getActivePane() };
 
     assert.equal((await click({ altKey: true })).status, "success");
-    assert.deepEqual(
-      newer.open.mock.calls.map((call) => call.arguments),
-      [[options]],
-    );
+    assert.deepEqual(globalThis.callArgs(newer.open), [[options]]);
     assert.equal(older.open.mock.callCount(), 0);
 
     newer.lease.dispose();
     assert.equal((await click({ altKey: true })).status, "success");
-    assert.deepEqual(
-      older.open.mock.calls.map((call) => call.arguments),
-      [[options]],
-    );
+    assert.deepEqual(globalThis.callArgs(older.open), [[options]]);
 
     const replacement = provideLauncher(t);
     older.lease.dispose();
     assert.equal((await click({ altKey: true })).status, "success");
-    assert.deepEqual(
-      replacement.open.mock.calls.map((call) => call.arguments),
-      [[options]],
-    );
+    assert.deepEqual(globalThis.callArgs(replacement.open), [[options]]);
     assert.equal(older.open.mock.callCount(), 1);
     assert.equal(newer.open.mock.callCount(), 1);
   });
@@ -257,10 +248,7 @@ describe("latex-tools observed file opening gestures", () => {
       assert.equal(lumine.workspace.getCenter().getActivePane(), otherPane);
 
       assert.equal((await click({ altKey: true })).status, "success");
-      assert.deepEqual(
-        open.mock.calls.map((call) => call.arguments),
-        [[{ path: selectedPath, pane }]],
-      );
+      assert.deepEqual(globalThis.callArgs(open), [[{ path: selectedPath, pane }]]);
     } finally {
       await lumine.workspace.closeEditorWindow(otherWindow);
     }
@@ -307,14 +295,8 @@ describe("latex-tools observed file opening gestures", () => {
       const result = await click(modifiers);
       assert.equal(result.status, "success");
       assert.equal(result.command, "latex-tools:" + command);
-      assert.deepEqual(
-        decline.mock.calls.map((call) => call.arguments),
-        [[selectedPath]],
-      );
-      assert.deepEqual(
-        lumine.shell[shellMethod].mock.calls.map((call) => call.arguments),
-        [[selectedPath]],
-      );
+      assert.deepEqual(globalThis.callArgs(decline), [[selectedPath]]);
+      assert.deepEqual(globalThis.callArgs(lumine.shell[shellMethod]), [[selectedPath]]);
       assert.equal(workspaceOpen.mock.callCount(), 0);
       assert.deepEqual(lumine.workspace.getPaneItems(), []);
       assert.equal(lumine.application.openWindow.mock.callCount(), 0);
@@ -337,19 +319,13 @@ describe("latex-tools observed file opening gestures", () => {
     const newer = offer();
 
     assert.equal((await click({ ctrlKey: true, altKey: true })).status, "success");
-    assert.deepEqual(
-      newer.api.openExternal.mock.calls.map((call) => call.arguments),
-      [[selectedPath]],
-    );
+    assert.deepEqual(globalThis.callArgs(newer.api.openExternal), [[selectedPath]]);
     assert.equal(older.api.openExternal.mock.callCount(), 0);
 
     newer.lease.dispose();
     await host.show();
     assert.equal((await click({ altKey: true, shiftKey: true })).status, "success");
-    assert.deepEqual(
-      older.api.showInFolder.mock.calls.map((call) => call.arguments),
-      [[selectedPath]],
-    );
+    assert.deepEqual(globalThis.callArgs(older.api.showInFolder), [[selectedPath]]);
     assert.equal(newer.api.showInFolder.mock.callCount(), 0);
 
     older.lease.dispose();

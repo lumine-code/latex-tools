@@ -64,39 +64,28 @@ describe("LaTeX Tools document command targets", () => {
       }
       await lumine.commands.dispatch(second.getElement(), "latex-tools:" + command);
       if (command === "compile") {
-        assert.deepEqual(
-          main.runCompilation.mock.calls.map((call) => call.arguments),
-          [[target]],
-        );
+        assert.deepEqual(globalThis.callArgs(main.runCompilation), [[target]]);
         assert.equal(await fs.readFile(target, "utf8"), "Changed second");
         assert.equal(await fs.readFile(first.getPath(), "utf8"), "Original first");
       } else if (command === "open-pdf")
-        assert.deepEqual(
-          main._openPdfDirect.mock.calls.map((call) => call.arguments),
-          [[target.replace(/\.tex$/, ".pdf"), {}, target]],
-        );
+        assert.deepEqual(globalThis.callArgs(main._openPdfDirect), [
+          [target.replace(/\.tex$/, ".pdf"), {}, target],
+        ]);
       else if (command === "open-pdf-external")
-        assert.deepEqual(
-          main._openPdfExternalDirect.mock.calls.map((call) => call.arguments),
-          [[target.replace(/\.tex$/, ".pdf")]],
-        );
+        assert.deepEqual(globalThis.callArgs(main._openPdfExternalDirect), [
+          [target.replace(/\.tex$/, ".pdf")],
+        ]);
       else if (command === "clean" || command === "kill-and-clean")
-        assert.deepEqual(
-          main.cleanFile.mock.calls.map((call) => call.arguments),
-          [[target]],
-        );
+        assert.deepEqual(globalThis.callArgs(main.cleanFile), [[target]]);
       else if (command === "interrupt")
-        assert.deepEqual(
-          main.buildService.stop.mock.calls.map((call) => call.arguments),
+        assert.deepEqual(globalThis.callArgs(main.buildService.stop), [
           [
-            [
-              {
-                providerId: "latex-tools",
-                filePath: target,
-              },
-            ],
+            {
+              providerId: "latex-tools",
+              filePath: target,
+            },
           ],
-        );
+        ]);
       else if (command === "toggle-compile-on-save") {
         assert.equal(main.isCompileOnSaveEnabledForFile(target), true);
         assert.equal(main.isCompileOnSaveEnabledForFile(first.getPath()), false);
@@ -110,9 +99,6 @@ describe("LaTeX Tools document command targets", () => {
   }
   it("keeps workspace compilation using the active editor", async () => {
     await lumine.commands.dispatch(lumine.views.getView(lumine.workspace), "latex-tools:compile");
-    assert.deepEqual(
-      main.runCompilation.mock.calls.map((call) => call.arguments),
-      [[first.getPath()]],
-    );
+    assert.deepEqual(globalThis.callArgs(main.runCompilation), [[first.getPath()]]);
   });
 });

@@ -162,8 +162,8 @@ describe("LaTeX cleanup and SyncTeX data safety", () => {
         await closed.promise;
         assert.equal(child.killed, true);
         assert.equal(
-          errors.mock.calls
-            .map((call) => call.arguments)
+          globalThis
+            .callArgs(errors)
             .some(
               ([message, error]) =>
                 message === "[LaTeX Tools] SyncTeX backward sync failed:" && error != null,

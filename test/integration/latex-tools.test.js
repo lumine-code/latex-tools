@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -140,11 +139,7 @@ describe("latex-tools", () => {
 
       await mainModule.compile(event);
 
-      assert.ok(
-        mainModule.runCompilation.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [sourceFile]),
-        ),
-      );
+      globalThis.assertCalledWith(mainModule.runCompilation, sourceFile);
     });
 
     it("recreates a removed child before resolving and saving its root", async (t) => {
@@ -192,11 +187,7 @@ describe("latex-tools", () => {
 
       finishRootSave();
       await compiling;
-      assert.ok(
-        mainModule.runCompilation.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [rootFile]),
-        ),
-      );
+      globalThis.assertCalledWith(mainModule.runCompilation, rootFile);
     });
   });
 

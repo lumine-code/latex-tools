@@ -40,10 +40,9 @@ describe("LaTeX Tools independent external provider edges", () => {
       if (withdrawal !== "none") (withdrawal === "older" ? older : newer).lease.dispose();
       assert.equal(await main.openPdfExternalForFile(document), true);
       const expected = withdrawal === "newer" ? older : newer;
-      assert.deepEqual(
-        expected.api.openExternal.mock.calls.map((call) => call.arguments),
-        [[path.join(directory, "owned.pdf")]],
-      );
+      assert.deepEqual(globalThis.callArgs(expected.api.openExternal), [
+        [path.join(directory, "owned.pdf")],
+      ]);
     });
   }
 });

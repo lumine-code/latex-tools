@@ -111,7 +111,7 @@ describe("LaTeX automatic compilation source paths", () => {
       await timeoutPromise(250);
     };
     await changeDependenciesAndOutputs("updated before compilation\n");
-    assert.ok(children.length === 0);
+    assert.equal(children.length, 0);
     assert.deepEqual(service.getJobs({ providerId: "latex-tools" }), []);
 
     const original = fs.readFileSync(source);

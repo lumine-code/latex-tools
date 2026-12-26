@@ -44,7 +44,7 @@ describe("LaTeX root discovery for suspended documents", () => {
     await suspend(candidate);
     const read = t.mock.method(fs, "readFileSync");
     assert.deepEqual(main.findRootCandidatesForFile(filePath), []);
-    const inputs = read.mock.calls.map((call) => call.arguments).map(([input]) => String(input));
+    const inputs = globalThis.callArgs(read).map(([input]) => String(input));
     assert.ok(!inputs.includes(candidate));
     assert.ok(!inputs.includes(recorder));
   });
@@ -55,7 +55,7 @@ describe("LaTeX root discovery for suspended documents", () => {
     await suspend(included);
     const read = t.mock.method(fs, "readFileSync");
     assert.deepEqual(main.findRootCandidatesForFile(filePath), []);
-    const inputs = read.mock.calls.map((call) => call.arguments).map(([input]) => String(input));
+    const inputs = globalThis.callArgs(read).map(([input]) => String(input));
     assert.ok(inputs.includes(candidate));
     assert.ok(!inputs.includes(included));
   });

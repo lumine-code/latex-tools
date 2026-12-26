@@ -146,9 +146,6 @@ describe("latex-tools command availability", () => {
     assert.equal(build.mock.callCount(), 0);
     finish();
     await Promise.all(pending);
-    assert.deepEqual(
-      build.mock.calls.map((call) => call.arguments),
-      [[filePath]],
-    );
+    assert.deepEqual(globalThis.callArgs(build), [[filePath]]);
   });
 });

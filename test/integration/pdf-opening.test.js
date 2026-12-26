@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const { Emitter } = require("lumine");
 
@@ -63,14 +62,11 @@ describe("latex-tools PDF opening notifications", () => {
     finish(sourcePath);
     t.mock.timers.tick(100);
     assert.ok(notification.dismiss.mock.callCount() > 0);
-    assert.deepEqual(
-      mainModule._openPdfDirect.mock.calls.map((call) => call.arguments),
-      [[pdfPath, {}, sourcePath]],
-    );
+    assert.deepEqual(globalThis.callArgs(mainModule._openPdfDirect), [[pdfPath, {}, sourcePath]]);
     finish(sourcePath);
     t.mock.timers.tick(100);
     assert.equal(mainModule._openPdfDirect.mock.callCount(), 1);
-    assert.ok(mainModule.pendingPdfOpens.size === 0);
+    assert.equal(mainModule.pendingPdfOpens.size, 0);
   });
 
   it("uses the latest requested destination without adding another wait", (t) => {
@@ -84,10 +80,7 @@ describe("latex-tools PDF opening notifications", () => {
 
     assert.equal(lumine.notifications.addInfo.mock.callCount(), 1);
     assert.equal(mainModule._openPdfDirect.mock.callCount(), 0);
-    assert.deepEqual(
-      mainModule._openPdfExternalDirect.mock.calls.map((call) => call.arguments),
-      [[externalPath]],
-    );
+    assert.deepEqual(globalThis.callArgs(mainModule._openPdfExternalDirect), [[externalPath]]);
   });
 
   it("waits for a newer build instead of opening the previous build's output", (t) => {
@@ -104,11 +97,8 @@ describe("latex-tools PDF opening notifications", () => {
 
     finish(sourcePath);
     t.mock.timers.tick(100);
-    assert.deepEqual(
-      mainModule._openPdfDirect.mock.calls.map((call) => call.arguments),
-      [[pdfPath, {}, sourcePath]],
-    );
-    assert.ok(mainModule.pendingPdfOpens.size === 0);
+    assert.deepEqual(globalThis.callArgs(mainModule._openPdfDirect), [[pdfPath, {}, sourcePath]]);
+    assert.equal(mainModule.pendingPdfOpens.size, 0);
   });
 
   it("does not open stale output when a newer build fails during the open delay", (t) => {
@@ -122,7 +112,7 @@ describe("latex-tools PDF opening notifications", () => {
 
     assert.equal(mainModule._openPdfDirect.mock.callCount(), 0);
     assert.equal(mainModule._openPdfExternalDirect.mock.callCount(), 0);
-    assert.ok(mainModule.pendingPdfOpens.size === 0);
+    assert.equal(mainModule.pendingPdfOpens.size, 0);
     assert.equal(lumine.notifications.addWarning.mock.callCount(), 0);
   });
 
@@ -142,10 +132,9 @@ describe("latex-tools PDF opening notifications", () => {
 
     finish(sourcePath);
     t.mock.timers.tick(100);
-    assert.deepEqual(
-      mainModule._openPdfDirect.mock.calls.map((call) => call.arguments),
-      [[outputPath, {}, sourcePath]],
-    );
+    assert.deepEqual(globalThis.callArgs(mainModule._openPdfDirect), [
+      [outputPath, {}, sourcePath],
+    ]);
   });
 
   for (const reason of ["Compiler error", "Build interrupted by user"]) {
@@ -157,7 +146,7 @@ describe("latex-tools PDF opening notifications", () => {
       assert.ok(notification.dismiss.mock.callCount() > 0);
       assert.equal(lumine.notifications.addWarning.mock.callCount(), 0);
       assert.equal(lumine.notifications.addError.mock.callCount(), 0);
-      assert.ok(mainModule.pendingPdfOpens.size === 0);
+      assert.equal(mainModule.pendingPdfOpens.size, 0);
 
       finish(sourcePath);
       t.mock.timers.tick(100);
@@ -169,7 +158,7 @@ describe("latex-tools PDF opening notifications", () => {
     mainModule.waitForBuildAndOpen(sourcePath, pdfPath);
     await lumine.packages.deactivatePackage("latex-tools");
     assert.ok(notification.dismiss.mock.callCount() > 0);
-    assert.ok(mainModule.pendingPdfOpens.size === 0);
+    assert.equal(mainModule.pendingPdfOpens.size, 0);
   });
 
   it("cancels a delayed open when deactivated after the build finishes", async (t) => {
@@ -180,7 +169,7 @@ describe("latex-tools PDF opening notifications", () => {
     await lumine.packages.deactivatePackage("latex-tools");
     t.mock.timers.tick(100);
     assert.equal(mainModule._openPdfDirect.mock.callCount(), 0);
-    assert.ok(mainModule.pendingPdfOpens.size === 0);
+    assert.equal(mainModule.pendingPdfOpens.size, 0);
   });
 
   it("opens internal and external PDFs silently and keeps open errors", async (t) => {
@@ -209,18 +198,10 @@ describe("latex-tools PDF opening notifications", () => {
       )(new Error("Cannot read PDF")),
     );
     await mainModule._openPdfDirect(pdfPath);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        lumine.notifications.addError.mock.calls,
-        [
-          "Failed to open PDF",
-          {
-            detail: "Cannot read PDF",
-            dismissable: true,
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(lumine.notifications.addError, "Failed to open PDF", {
+      detail: "Cannot read PDF",
+      dismissable: true,
+    });
 
     mainModule.openExternalService.openExternal.mock.mockImplementation(
       (
@@ -229,18 +210,10 @@ describe("latex-tools PDF opening notifications", () => {
       )(new Error("Cannot launch viewer")),
     );
     await mainModule._openPdfExternalDirect(pdfPath);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        lumine.notifications.addError.mock.calls,
-        [
-          "Failed to open PDF externally",
-          {
-            detail: "Cannot launch viewer",
-            dismissable: true,
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(lumine.notifications.addError, "Failed to open PDF externally", {
+      detail: "Cannot launch viewer",
+      dismissable: true,
+    });
   });
 
   it("associates an explicit source before opening its PDF without requiring a previous job", async (t) => {
@@ -249,18 +222,16 @@ describe("latex-tools PDF opening notifications", () => {
     assert.equal(service.getJob({ providerId: "latex-tools", filePath: sourcePath }), null);
     mainModule._openPdfDirect.mock.restore();
     const open = t.mock.method(lumine.workspace, "open", () => {
-      assert.deepEqual(
-        associate.mock.calls.map((call) => call.arguments),
-        [[{ providerId: "latex-tools", filePath: sourcePath }, outputPath]],
-      );
+      assert.deepEqual(globalThis.callArgs(associate), [
+        [{ providerId: "latex-tools", filePath: sourcePath }, outputPath],
+      ]);
       return Promise.resolve({});
     });
 
     await mainModule._openPdfDirect(outputPath, { split: "right" }, sourcePath);
 
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
-      [[outputPath, { searchAllPanes: true, split: "right" }]],
-    );
+    assert.deepEqual(globalThis.callArgs(open), [
+      [outputPath, { searchAllPanes: true, split: "right" }],
+    ]);
   });
 });

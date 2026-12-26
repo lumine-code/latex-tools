@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const promises = require("node:fs/promises");
 const os = require("node:os");
@@ -212,10 +211,7 @@ describe("LaTeX PDF build provider", () => {
     const job = { id: "owned-job" };
     const run = t.mock.method(main, "runCompilation", () => job);
     assert.equal(provider.build(source), job);
-    assert.deepEqual(
-      run.mock.calls.map((call) => call.arguments),
-      [[source]],
-    );
+    assert.deepEqual(globalThis.callArgs(run), [[source]]);
     await lumine.packages.deactivatePackage("tasks");
     assert.equal(provider.canBuild(source), false);
     assert.equal(provider.build(source), null);
@@ -244,22 +240,14 @@ describe("LaTeX PDF build provider", () => {
       getJobs: () => [],
     });
     leases.push(edge);
-    assert.deepEqual(
-      sources.mock.calls.map((call) => call.arguments),
-      [[{}]],
-    );
+    assert.deepEqual(globalThis.callArgs(sources), [[{}]]);
     assert.equal(builds.mock.callCount(), 1);
     changes.emit("job", { providerId: "unrelated" });
     assert.equal(builds.mock.callCount(), 1);
     changes.emit("job", { providerId: "latex-tools" });
     assert.equal(builds.mock.callCount(), 2);
     changes.emit("source", { artifactPath: pdf });
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        sources.mock.calls,
-        [{ pdfPath: pdf }],
-      ),
-    );
+    globalThis.assertCalledWith(sources, { pdfPath: pdf });
     observedChanged({ providerId: "unrelated" });
     assert.equal(builds.mock.callCount(), 2);
     observedChanged({ providerId: "latex-tools" });
