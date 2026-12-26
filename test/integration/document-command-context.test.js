@@ -82,7 +82,7 @@ describe("LaTeX document command context", () => {
     assert.deepEqual(globalThis.callArgs(observe), [[renamed, false]]);
     assert.equal(scan.mock.callCount(), 0);
     assert.equal(resolve.mock.callCount(), 0);
-    t.mock.method(main, "getRootFilePath", () => renamed);
+    t.mock.method(main, "getRootFilePathAsync", async () => renamed);
     t.mock.method(editor, "save", async () => {});
     t.mock.method(copy, "getFileState", () => "modified");
     t.mock.method(copy, "save", async () => {});
@@ -99,12 +99,7 @@ describe("LaTeX document command context", () => {
     for (const name of chapters) fs.writeFileSync(path.join(directory, name + ".tex"), "text");
     const scan = t.mock.method(lumine.workspace, "getTextEditors");
     const paths = t.mock.method(lumine.workspace, "getTextEditorsForPath");
-    assert.equal(
-      ((item) => item.size ?? item.length ?? Object.keys(item).length)(
-        main.getDiagnosticPaths(root),
-      ),
-      chapters.length + 1,
-    );
+    assert.equal(main.getDiagnosticPaths(root).length, chapters.length + 1);
     assert.equal(paths.mock.callCount(), chapters.length + 1);
     assert.equal(scan.mock.callCount(), 0);
   });
@@ -123,9 +118,9 @@ describe("LaTeX document command context", () => {
       fs.unlinkSync(alias);
     }
   });
-  it("observes the PDF's source through the shared build service", (t) => {
+  it("observes the PDF's source through the shared build service", async (t) => {
     const observe = t.mock.method(main, "setCompileOnSaveForFile", () => true);
-    main.toggleCompileOnSave(pdfEvent());
+    await main.toggleCompileOnSave(pdfEvent());
     assert.deepEqual(globalThis.callArgs(observe), [[source, true, source]]);
   });
   it("uses the associated source for a renamed PDF even when a sibling TeX file exists", async () => {
@@ -152,6 +147,7 @@ describe("LaTeX document command context", () => {
       };
       const getJob = t.mock.method(main.buildService, "getJob", () => job);
       const cleaning = main.killAndClean(pdfEvent());
+      await conditionPromise(() => job.stop.mock.callCount() > 0);
       assert.equal(job.stop.mock.callCount(), 1);
       assert.equal(main.cleanFile.mock.callCount(), 0);
 
@@ -206,11 +202,11 @@ describe("LaTeX document command context", () => {
       return Promise.resolve({});
     });
     main._openPdfDirect.mock.restore();
-    const showing = t.mock.method(main, "_openPdfDirect");
     try {
       assert.deepEqual(main.buildService.getJobs({ providerId: "latex-tools" }), []);
-      main.openPdf({ context: { embeddedEditor: chapterEditor, documentItem: chapterEditor } });
-      await showing.mock.calls.at(-1).result;
+      await main.openPdf({
+        context: { embeddedEditor: chapterEditor, documentItem: chapterEditor },
+      });
       assert.deepEqual(globalThis.callArgs(open), [[pdf, { searchAllPanes: true }]]);
     } finally {
       chapterEditor.destroy();

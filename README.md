@@ -34,7 +34,9 @@ If `latexmk` is not in your PATH, set the full path in the package settings unde
 
 With **Clean auxiliary files after build** enabled, compilation runs normally, diagnostics are collected, and configured auxiliary files for the compiled document are removed only after success. The source, PDF and SyncTeX map are retained, and recorder dependencies remain available for diagnostic validity checks.
 
-The shared Tasks status-bar control shows active jobs, retained logs and observed documents for every provider. Use **Packages > LaTeX Tools** for LaTeX commands and **Observed Files** for the LaTeX-only list. Opening a PDF during a build waits for completion before showing the updated file. Multi-file projects are supported: the build root is resolved from `% !TEX root` magic comments, `.fls` recorder files, or by scanning for documents that include the current file.
+The shared Tasks status-bar control shows active jobs, retained logs and observed documents for every provider. Use **Packages > LaTeX Tools** for LaTeX commands and **Observed Files** for the roots that Tasks watches. Opening a PDF during a build waits for completion before showing the updated file.
+
+For multi-file projects, use `% !TEX root` in the header to choose the main document explicitly. Otherwise, a source with its own `.synctex.gz` file is treated as the root. If neither applies, LaTeX Tools checks recorder files and direct or nested includes up to the project boundary. It prefers candidates with a SyncTeX map, followed by those with a matching `.fls` record or PDF, then documents with a root marker. If no candidate matches, it uses the source itself. Starting another document command in the same window cancels a pending search.
 
 Successful executions offer **Open PDF** in their Tasks notification and detail toolbar when the declared PDF output is available, including up-to-date builds that reuse an existing PDF. The action opens that execution's output path and checks the file again before opening it; failed or cancelled executions do not offer it.
 

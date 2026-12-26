@@ -179,8 +179,7 @@ describe("latex-tools", () => {
       t.mock.method(mainModule, "runCompilation", () => {});
 
       const compiling = mainModule.compile(event);
-      await Promise.resolve();
-      await Promise.resolve();
+      await conditionPromise(() => rootEditor.save.mock.callCount() > 0);
       assert.ok(childEditor.save.mock.callCount() > 0);
       assert.ok(rootEditor.save.mock.callCount() > 0);
       assert.equal(mainModule.runCompilation.mock.callCount(), 0);

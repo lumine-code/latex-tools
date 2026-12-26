@@ -128,7 +128,8 @@ describe("latex-tools automatic builds without a grammar", () => {
       "getRootFilePath",
       globalThis.mockResult.value(editor.getPath()),
     );
-    require("../../lib/document-analysis").rootForDocument(main, editor.getPath());
+    const [item] = main._ensureObservedFilesList().buildItems();
+    assert.equal(item.rootPath, editor.getPath());
     main.getBuildState(editor.getPath());
     main.checkBuildStatus(editor.getPath());
     assert.equal(discover.mock.callCount(), 0);

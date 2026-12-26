@@ -605,10 +605,10 @@ describe("LaTeX compilation through the shared Tasks service", () => {
         "commandDocument",
         globalThis.mockResult.value({ filePath: source, pdf: kind === "pdf" }),
       );
-      t.mock.method(main, "getRootFilePath", globalThis.mockResult.value(source));
+      t.mock.method(main, "getRootFilePathAsync", async () => source);
       const clean = t.mock.method(main, "cleanFile", () => {});
       const cleaning = main.killAndClean();
-      assert.ok(job.stop.mock.callCount() > 0);
+      await conditionPromise(() => job.stop.mock.callCount() > 0);
       await lumine.packages.deactivatePackage("latex-tools");
       main = (await lumine.packages.activatePackage("latex-tools")).mainModule;
       finish();

@@ -75,7 +75,7 @@ describe("latex-tools command availability", () => {
       finish = resolve;
     });
     t.mock.method(editor, "save", () => saved);
-    const root = t.mock.method(main, "getRootFilePath", () => {
+    const root = t.mock.method(main, "getRootFilePathAsync", () => {
       throw new Error("closed source must not resolve a root");
     });
     const build = t.mock.method(main, "runCompilation", () => {});
@@ -99,12 +99,12 @@ describe("latex-tools command availability", () => {
       finish = resolve;
     });
     t.mock.method(root, "save", () => saved);
-    t.mock.method(main, "getRootFilePath", () => rootPath);
+    t.mock.method(main, "getRootFilePathAsync", async () => rootPath);
     main.checkBuildStatus.mock.mockImplementation(() => false);
     const build = t.mock.method(main, "runCompilation", () => {});
     try {
       const pending = main.compile({ target: editor.getElement() });
-      assert.ok(root.save.mock.callCount() > 0);
+      await conditionPromise(() => root.save.mock.callCount() > 0);
       root.getBuffer().setPath(path.join(process.cwd(), "renamed.tex"));
       finish();
       await pending;
@@ -125,7 +125,7 @@ describe("latex-tools command availability", () => {
     });
     t.mock.method(editor, "save", () => saved);
     t.mock.method(main, "commandDocument", globalThis.mockResult.value({ filePath }));
-    t.mock.method(main, "getRootFilePath", () => filePath);
+    t.mock.method(main, "getRootFilePathAsync", async () => filePath);
     main.checkBuildStatus.mock.mockImplementation(() => active.has(filePath));
     const build = t.mock.method(main, "runCompilation", () => active.add(filePath));
     const pending = [main.compile(), main.compile()];
