@@ -4,6 +4,8 @@
   "lumine-text-editor[data-grammar~=\"latex\"]:not([mini])": {
     "f5": "latex-tools:compile",
     "alt-f5": "latex-tools:toggle-compile-on-save",
+    "f12": "latex-tools:compile",
+    "alt-f12": "latex-tools:toggle-compile-on-save",
     "ctrl-f5": "latex-tools:interrupt",
     "f6": "latex-tools:clean",
     "alt-f6": "latex-tools:clean-linter",
