@@ -169,9 +169,8 @@ describe("latex-tools PDF opening notifications", () => {
     mainModule._openPdfDirect.mock.restore();
     mainModule._openPdfExternalDirect.mock.restore();
     const open = t.mock.method(lumine.workspace, "open", globalThis.mockResult.resolve({}));
-    mainModule.openExternalService = {
-      openExternal: t.mock.fn(async () => {}),
-    };
+    const lease = mainModule.consumeOpenExternal({ openExternal: t.mock.fn(async () => {}) });
+    t.after(() => lease.dispose());
 
     await mainModule._openPdfDirect(pdfPath);
     await mainModule._openPdfExternalDirect(pdfPath);

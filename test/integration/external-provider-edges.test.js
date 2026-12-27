@@ -27,6 +27,23 @@ describe("LaTeX Tools independent external provider edges", () => {
       throw Error("Unsafe fixture cleanup");
     await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
+  it("keeps the previous PDF opener after an availability refresh fails", (t) => {
+    const previous = { openExternal: t.mock.fn() };
+    leases.push(main.consumeOpenExternal(previous));
+    const failure = new Error("Cannot refresh commands");
+    const refresh = t.mock.method(lumine.commands, "invalidateAvailability", () => {
+      throw failure;
+    });
+    try {
+      assert.throws(
+        () => main.consumeOpenExternal({}),
+        (error) => error === failure,
+      );
+    } finally {
+      refresh.mock.restore();
+    }
+    assert.equal(main.openExternalService, previous);
+  });
   for (const withdrawal of ["older", "newer", "none"]) {
     it(`uses the remaining external provider after ${withdrawal} edge withdraws`, async (t) => {
       const offer = () => {
