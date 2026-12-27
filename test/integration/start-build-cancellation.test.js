@@ -24,9 +24,10 @@ describe("LaTeX root discovery", () => {
     await lumine.packages.deactivatePackage("latex-tools");
     lumine.project.setPaths(previousPaths);
     await lumine.fileWatchClient.settlePendingTeardown();
-    const owned = fs.realpathSync(directory);
+    const owned = fs.realpathSync.native(directory);
     if (
-      path.dirname(owned) !== fs.realpathSync(os.tmpdir()) ||
+      owned !== directory ||
+      path.dirname(owned) !== fs.realpathSync.native(os.tmpdir()) ||
       !path.basename(owned).startsWith("latex-discovery-")
     )
       throw new Error("Unsafe fixture cleanup");
