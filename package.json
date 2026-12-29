@@ -21,6 +21,8 @@
   },
   "main": "./lib/main",
   "specPackages": [
+    "documentation-view",
+    "language-latex",
     "launcher",
     "open-external",
     "tasks"
@@ -43,6 +45,11 @@
     "background-tips.provider": {
       "versions": {
         "1.0.0": "provideBackgroundTips"
+      }
+    },
+    "context-help.provider": {
+      "versions": {
+        "1.0.0": "provideContextHelp"
       }
     },
     "latex.synctex": {
@@ -79,6 +86,12 @@
     }
   },
   "configSchema": {
+    "previewEquations": {
+      "title": "Preview Equations",
+      "description": "Show the LaTeX equation at the pointer or cursor in Hover and Documentation View using local MathJax.",
+      "type": "boolean",
+      "default": true
+    },
     "latexmkPath": {
       "title": "Path to latexmk",
       "description": "Path to the latexmk executable. Leave as 'latexmk' if it's in your PATH.",

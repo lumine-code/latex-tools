@@ -8,6 +8,7 @@ Includes SyncTeX support and LaTeX document discovery. The Tasks package runs co
 
 - **Compilation**: build documents using `latexmk` with configurable engines.
 - **Compile-on-save**: automatically recompile when the observed TeX source is saved.
+- **Equation previews**: display the current equation in Hover or Documentation View with local MathJax.
 - **PDF viewing**: open PDFs internally via [pdf-view](https://github.com/lumine-code/pdf-view) or in an external viewer.
 - **SyncTeX**: forward and backward search between source and PDF.
 - **Linter integration**: error and warning reporting through the shared Tasks service with clickable references to source locations.
@@ -22,13 +23,17 @@ To install `latex-tools` search for it in the Install pane of the Lumine setting
 
 ## Usage
 
-This package requires `latexmk` and a LaTeX distribution to be installed on your system:
+With [language-latex](https://github.com/lumine-code/language-latex) and [documentation-view](https://github.com/lumine-code/documentation-view) active, open Documentation View on an equation or point at it with [hover](https://github.com/lumine-code/hover). Inline and display formulas and math environments render locally, including in unsaved documents. No compiler runs for a preview. Turn off **Preview Equations** to disable this feature.
+
+Previews use the current equation in isolation. Full builds can resolve document macros and additional packages. Incomplete equations and expressions over 4,096 UTF-16 units are skipped, as are previews whose SVG exceeds 512 Ki UTF-16 units.
+
+Document compilation requires `latexmk` and a LaTeX distribution installed on your system.
 
 - **Windows**: [MiKTeX](https://miktex.org/download) (includes `latexmk`) or [TeX Live](https://www.tug.org/texlive/)
 - **macOS**: [MacTeX](https://www.tug.org/mactex/) or `brew install --cask mactex`
 - **Linux**: e.g. `sudo apt install texlive-full latexmk`
 
-The [tasks](https://github.com/lumine-code/tasks) package must also be installed and enabled. It owns compilation jobs and file observation; LaTeX Tools registers its document provider through the shared Tasks service.
+Install and enable [tasks](https://github.com/lumine-code/tasks) for compilation jobs and file observation. LaTeX Tools registers its document provider through the shared Tasks service.
 
 If `latexmk` is not in your PATH, set the full path in the package settings under **Path to latexmk**. The `latex-tools:global-rc` command opens your global `latexmkrc` file to customize `latexmk` behavior (e.g. glossaries support).
 
@@ -80,6 +85,7 @@ Actions shown for `.latex-tools-observed-files-list`:
 
 ## Services
 
+- [`context-help.provider`](https://github.com/lumine-code/documentation-view/blob/master/docs/context-help.provider.md): provides previews of the equation under the pointer or cursor.
 - `tree-view.sorting`: consumed to order observed source files by project.
 - [`latex.synctex`](docs/latex.synctex.md): provides forward and backward synchronization between LaTeX source and PDF.
 - [`pdf-view.build-provider`](https://github.com/lumine-code/pdf-view/blob/master/docs/pdf-view.build-provider.md): resolves PDF ownership, validates restored source hints against the root PDF path, and routes PDF View builds through LaTeX Tools.
