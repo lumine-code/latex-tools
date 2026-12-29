@@ -185,7 +185,7 @@ describe("latex-tools PDF opening notifications", () => {
     await mainModule._openPdfDirect(pdfPath);
     globalThis.assertCalledWith(lumine.notifications.addError, "Failed to open PDF", {
       detail: "Cannot read PDF",
-      dismissable: true,
+      persistent: true,
     });
 
     mainModule.openExternalService.openExternal.mock.mockImplementation(
@@ -197,7 +197,7 @@ describe("latex-tools PDF opening notifications", () => {
     await mainModule._openPdfExternalDirect(pdfPath);
     globalThis.assertCalledWith(lumine.notifications.addError, "Failed to open PDF externally", {
       detail: "Cannot launch viewer",
-      dismissable: true,
+      persistent: true,
     });
   });
 

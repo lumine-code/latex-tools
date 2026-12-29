@@ -108,7 +108,7 @@ describe("LaTeX document cleanup scope", () => {
         {
           detail: "first.bcf\nfirst.bcf-SAVE-ERROR",
           detailCollapsed: true,
-          dismissable: true,
+          persistent: true,
         },
       ],
     ]);
@@ -152,7 +152,7 @@ describe("LaTeX document cleanup scope", () => {
         {
           detail: "first.bcf",
           detailCollapsed: false,
-          dismissable: true,
+          persistent: true,
         },
       ],
     ]);
