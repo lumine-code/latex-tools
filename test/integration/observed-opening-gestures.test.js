@@ -72,6 +72,23 @@ describe("latex-tools observed file opening gestures", () => {
     return model.getElement().querySelectorAll('[role="option"]')[index];
   }
 
+  it("keeps the selected document while applying and withdrawing project order", async () => {
+    const sorting = lumine.packages.serviceHub.provide("tree-view.sorting", "1.1.0", {
+      onDidChange: () => new Disposable(),
+      sortProjectPaths: async (records, { getPath }) => {
+        assert.equal(getPath(records[1]), selectedPath);
+        return records.toReversed();
+      },
+    });
+    leases.add(sorting);
+    await list.update();
+    assert.deepEqual(model.getItems(), items.toReversed());
+    assert.equal(model.getSelectedItem().filePath, items[0].filePath);
+    sorting.dispose();
+    await list.update();
+    assert.deepEqual(model.getItems(), items);
+  });
+
   it("selects the next filtered row when a refresh removes the selected file", async () => {
     items = [...items, { filePath: rootPath, displayPath: path.basename(rootPath) }];
     await list.update();
