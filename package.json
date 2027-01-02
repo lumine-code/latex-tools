@@ -21,6 +21,7 @@
   },
   "main": "./lib/main",
   "specPackages": [
+    "breadcrumbs",
     "documentation-view",
     "language-latex",
     "launcher",
@@ -42,6 +43,11 @@
     "format:check": "prettier --check ."
   },
   "providedServices": {
+    "breadcrumbs.controls": {
+      "versions": {
+        "1.0.0": "provideBreadcrumbsControls"
+      }
+    },
     "background-tips.provider": {
       "versions": {
         "1.0.0": "provideBackgroundTips"

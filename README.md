@@ -53,6 +53,10 @@ Automatic LaTeX compilation follows saves of the observed root `.tex` file, incl
 
 Tasks serializes LaTeX builds and cleanup in each working directory, including different root documents that can write the same auxiliary files. Direct `latexmk` commands in project task definitions use the same reservations while LaTeX Tools is active. When a latexmk configuration or command options can redirect output, Tasks serializes LaTeX work across the profile and PDF View pauses automatic refresh during the build. LaTeX Tools uses the directory report and TeX recorder from that invocation to verify the generated PDF and auxiliary paths. Preview, SyncTeX and cleanup use those verified paths. The job log records the trigger, compiler PID, root source and working directory. **Debug Mode** also sends these details to the developer console.
 
+## Breadcrumb controls
+
+For saved `.tex` files, the right side of the path offers **Compile**, **Stop Compilation**, **Compile on Save**, **Open PDF**, **Open PDF Beside Source** and **SyncTeX**. The last button jumps to the PDF position for the current source line. The controls follow the source in their own pane. Once a chapter's root is known, the build and compile-on-save indicators follow that root.
+
 ## Commands
 
 Commands available in `lumine-workspace`:
@@ -85,6 +89,7 @@ Actions shown for `.latex-tools-observed-files-list`:
 
 ## Services
 
+- [`breadcrumbs.controls`](https://github.com/lumine-code/breadcrumbs/blob/master/docs/breadcrumbs.controls.md) provides the LaTeX source actions on the path row.
 - [`context-help.provider`](https://github.com/lumine-code/documentation-view/blob/master/docs/context-help.provider.md): provides previews of the equation under the pointer or cursor.
 - `tree-view.sorting`: consumed to order observed source files by project.
 - [`latex.synctex`](docs/latex.synctex.md): provides forward and backward synchronization between LaTeX source and PDF.
